@@ -783,7 +783,15 @@ tr:hover td{background:var(--s3);color:var(--tx)}
     <button class="btn-sm" onclick="exportTableXLSX('clients-table','clients')" style="margin-left:4px;padding:3px 8px;font-size:10px">↓ Excel</button>
     <button class="btn-sm" onclick="exportClientsJSON()" style="margin-left:4px;padding:3px 8px;font-size:10px">↓ JSON</button>
     <label class="btn-sm" style="margin-left:4px;padding:3px 8px;font-size:10px;cursor:pointer">↑ JSON<input type="file" accept=".json" style="display:none" onchange="importClientsJSON(event)"></label>
-    <input type="text" class="inp" id="clients-search" placeholder="Rechercher..." style="width:160px;padding:5px 9px;margin-left:auto" oninput="renderClients()">
+    <select class="btn-sm" id="clients-sort" onchange="setSortClients(this.value)" title="Trier les clients" style="cursor:pointer;font-size:10px;margin-left:auto">
+      <option value="az">Tri : A → Z</option>
+      <option value="za">Tri : Z → A</option>
+      <option value="recent">Tri : plus récents</option>
+      <option value="ancien">Tri : plus anciens</option>
+      <option value="ca">Tri : CA le plus élevé</option>
+      <option value="nbcmd">Tri : + de commandes</option>
+    </select>
+    <input type="text" class="inp" id="clients-search" placeholder="Rechercher..." style="width:160px;padding:5px 9px;margin-left:8px" oninput="renderClients()">
   </div>
   <div class="table-card">
     <div class="table-wrap">
@@ -1442,7 +1450,17 @@ tr:hover td{background:var(--s3);color:var(--tx)}
 
   <!-- Grille des produits -->
   <div>
-    <div class="sh"><span class="sh-title">Produits</span></div>
+    <div class="sh"><span class="sh-title">Produits</span>
+      <select class="btn-sm prix-sort-sel" onchange="setSortPrix(this.value)" title="Trier les produits" style="cursor:pointer;font-size:10px;margin-left:10px">
+        <option value="az">Tri : A → Z</option>
+        <option value="za">Tri : Z → A</option>
+        <option value="recent">Tri : plus récents</option>
+        <option value="ancien">Tri : plus anciens</option>
+        <option value="prixasc">Tri : prix de vente ↑</option>
+        <option value="prixdesc">Tri : prix de vente ↓</option>
+        <option value="marge">Tri : meilleure marge</option>
+      </select>
+    </div>
     <div class="pcb" id="prix-combo">
       <div class="pcb-field">
         <input type="text" id="prix-search" placeholder="🔍 Rechercher un produit…" autocomplete="off" oninput="prixInput(this.value)" onkeydown="prixKey(event)">
@@ -1460,6 +1478,15 @@ tr:hover td{background:var(--s3);color:var(--tx)}
   <div>
     <div class="sh">
       <span class="sh-title">Tableau comparatif tous produits</span>
+      <select class="btn-sm prix-sort-sel" onchange="setSortPrix(this.value)" title="Trier les produits" style="cursor:pointer;font-size:10px;margin-left:10px">
+        <option value="az">Tri : A → Z</option>
+        <option value="za">Tri : Z → A</option>
+        <option value="recent">Tri : plus récents</option>
+        <option value="ancien">Tri : plus anciens</option>
+        <option value="prixasc">Tri : prix de vente ↑</option>
+        <option value="prixdesc">Tri : prix de vente ↓</option>
+        <option value="marge">Tri : meilleure marge</option>
+      </select>
       <button class="btn-sm" onclick="exportTableCSV('prix-comparison-body-export','produits')" style="margin-left:auto;padding:3px 8px;font-size:10px">↓ CSV</button>
       <button class="btn-sm" onclick="exportTableXLSX('prix-comparison-body-export','produits')" style="margin-left:4px;padding:3px 8px;font-size:10px">↓ Excel</button>
     </div>
@@ -2071,8 +2098,13 @@ tr:hover td{background:var(--s3);color:var(--tx)}
 <div class="page" id="page-budget">
   <div class="kpi-grid" id="budget-kpis"></div>
 
+  <div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap">
+    <button class="stock-filter-chip active" id="budget-tab-cmd" onclick="setBudgetView('cmd')">Par commande</button>
+    <button class="stock-filter-chip" id="budget-tab-recap" onclick="setBudgetView('recap')">Récap à payer</button>
+  </div>
+
   <div class="sh">
-    <span class="sh-title">Budget par commande — suivi des achats</span>
+    <span class="sh-title" id="budget-title">Budget par commande — suivi des achats</span>
     <div style="display:flex;gap:6px;margin-left:10px">
       <select class="btn-sm" id="budget-filtre-statut" onchange="renderBudget()" style="cursor:pointer;font-size:10px">
         <option value="">Tous statuts</option>
@@ -2086,6 +2118,7 @@ tr:hover td{background:var(--s3);color:var(--tx)}
   </div>
 
   <div id="budget-list" style="display:flex;flex-direction:column;gap:12px"></div>
+  <div id="budget-recap" style="display:none;flex-direction:column;gap:14px"></div>
 </div>
 
 <!-- MODAL PAIEMENT BUDGET -->
@@ -6672,12 +6705,42 @@ document.getElementById("modal-env").addEventListener("click",function(e){if(e.t
 document.getElementById("modal-paiement-env").addEventListener("click",function(e){if(e.target===this)closeModal("modal-paiement-env");});
 
 // ═══════════════ CLIENTS ═══════════════
+// ── Tri des listes (clients, produits) : choix mémorisé sur cet appareil ──
+function _sortGet(k,def){ try{ return localStorage.getItem("mvg_sort_"+k)||def; }catch(e){ return def; } }
+function _sortSet(k,v){ try{ localStorage.setItem("mvg_sort_"+k,v); }catch(e){} }
+// Date de création = horodatage contenu dans l'id (cli_..., px_...), sinon ordre d'ajout
+function _creaKey(it,i){ const m=String((it&&it.id)||"").match(/(\d{10,})/); return m?Number(m[1]):i; }
+function _sortList(list, mode, nameOf, extra){
+  const arr=(list||[]).map((it,i)=>({it,i,k:_creaKey(it,i)}));
+  const cmpNom=(a,b)=>String(nameOf(a.it)||"").localeCompare(String(nameOf(b.it)||""),"fr",{sensitivity:"base",numeric:true});
+  let f;
+  if(mode==="za") f=(a,b)=>cmpNom(b,a);
+  else if(mode==="recent") f=(a,b)=>(b.k-a.k)||(b.i-a.i);
+  else if(mode==="ancien") f=(a,b)=>(a.k-b.k)||(a.i-b.i);
+  else if(extra&&extra[mode]) f=(a,b)=>extra[mode](a.it,b.it)||cmpNom(a,b);
+  else f=cmpNom;
+  return arr.sort(f).map(o=>o.it);
+}
+function _clientStats(c){
+  const cmds=(DB.commandes||[]).filter(x=>x.clientId===c.id||(x.client||"").toLowerCase()===(c.nom||"").toLowerCase());
+  return {n:cmds.length, ca:cmds.reduce((s,x)=>s+(x.montant||0),0)};
+}
+function sortClientsList(list){
+  return _sortList(list,_sortGet("clients","az"),c=>c.nom,{
+    ca:(x,y)=>_clientStats(y).ca-_clientStats(x).ca,
+    nbcmd:(x,y)=>_clientStats(y).n-_clientStats(x).n
+  });
+}
+function setSortClients(v){ _sortSet("clients",v); renderClients(); }
+
 function renderClients(){
   if(!DB.clients) DB.clients=[];
   const search = (document.getElementById("clients-search")?.value||"").toLowerCase();
-  const filtered = search
+  let filtered = search
     ? DB.clients.filter(c=>(c.nom||"").toLowerCase().includes(search)||(c.telephone||"").includes(search))
     : DB.clients;
+  filtered = sortClientsList(filtered);
+  const _ss = document.getElementById("clients-sort"); if(_ss && _ss.value!==_sortGet("clients","az")) _ss.value=_sortGet("clients","az");
 
   const tbody = document.getElementById("clients-table");
   if(tbody) tbody.innerHTML = filtered.length
@@ -7298,6 +7361,7 @@ function renderBudget(){
     (c.lignes?.some(l=>l.prixId) || (c.prodType==="externe" && (c.moeExterneTotal||0)>0)) &&
     (!filtStatut || c.statut===filtStatut)
   );
+  renderBudgetRecap(cmds);
 
   // KPIs globaux
   let totalPrevu=0, totalPaye=0;
@@ -7348,6 +7412,109 @@ function renderBudget(){
       ${detailHtml}
     </div>`;
   }).join("");
+}
+
+// ── Récap « reste à payer » : cocher une ou plusieurs commandes → total nécessaire ──
+let _budgetView = "cmd";
+let _budgetRecapSel = null; // null = toutes cochées par défaut ; sinon Set d'ids décochées
+function setBudgetView(v){ _budgetView=v; renderBudget(); }
+function toggleBudgetRecap(id, on){
+  if(!_budgetRecapSel) _budgetRecapSel=new Set();
+  if(on) _budgetRecapSel.delete(id); else _budgetRecapSel.add(id);
+  renderBudget();
+}
+function budgetRecapAll(on){
+  _budgetRecapSel = new Set();
+  if(!on) (DB.commandes||[]).forEach(c=>_budgetRecapSel.add(c.id));
+  renderBudget();
+}
+function renderBudgetRecap(cmds){
+  const box=document.getElementById("budget-recap"), list=document.getElementById("budget-list");
+  if(!box||!list) return;
+  const recap=_budgetView==="recap";
+  box.style.display=recap?"flex":"none";
+  list.style.display=recap?"none":"flex";
+  const tc=document.getElementById("budget-tab-cmd"), tr=document.getElementById("budget-tab-recap");
+  if(tc) tc.classList.toggle("active",!recap);
+  if(tr) tr.classList.toggle("active",recap);
+  const ti=document.getElementById("budget-title"); if(ti) ti.textContent=recap?"Récap — ce qu'il reste à payer":"Budget par commande — suivi des achats";
+  if(!recap) return;
+
+  const off=_budgetRecapSel||new Set();
+  const rows=cmds.map(c=>({c,t:getBudgetTotaux(c)})).filter(x=>x.t.reste>0);
+  const soldees=cmds.length-rows.length;
+  const sel=rows.filter(x=>!off.has(x.c.id));
+  const totalReste=sel.reduce((s,x)=>s+x.t.reste,0);
+  const caisse=getCaisse().nette;
+  const apres=caisse-totalReste;
+
+  // Cumul par article (uniquement ce qui reste à payer, commandes cochées)
+  const arts={};
+  sel.forEach(x=>x.t.lignes.forEach(l=>{
+    const reste=l.totalPrevu-l.montantPaye;
+    if(reste<=0) return;
+    const a=arts[l.article]||(arts[l.article]={article:l.article,qty:0,reste:0,cmds:new Set()});
+    if(!l.paye) a.qty+=l.qtyTotal;
+    a.reste+=reste; a.cmds.add(x.c.id);
+  }));
+  const artList=Object.values(arts).sort((a,b)=>b.reste-a.reste);
+
+  const td="padding:8px 14px;";
+  const lignesCmd=rows.map(x=>{
+    const on=!off.has(x.c.id), col=getCmdColor(x.c.id);
+    return `<tr style="border-top:1px solid var(--br);${on?"":"opacity:.45"}">
+      <td style="${td}width:30px"><input type="checkbox" ${on?"checked":""} onchange="toggleBudgetRecap('${x.c.id}',this.checked)"></td>
+      <td style="${td}"><span style="color:${col.bg};font-family:var(--mono);margin-right:6px">#${x.c.id}</span><strong style="color:var(--tx)">${x.c.client||"—"}</strong>
+        <div style="font-family:var(--mono);font-size:10px;color:var(--tx3)">${(x.c.articles||"").slice(0,50)}</div></td>
+      <td style="${td}text-align:right;font-family:var(--mono);color:var(--tx2)">${fmt(x.t.totalPrevu)}</td>
+      <td style="${td}text-align:right;font-family:var(--mono);color:var(--gr3)">${fmt(x.t.totalPaye)}</td>
+      <td style="${td}text-align:right;font-family:var(--mono);font-weight:700;color:var(--rd2)">${fmt(x.t.reste)}</td>
+    </tr>`;
+  }).join("");
+
+  const lignesArt=artList.map(a=>`<tr style="border-top:1px solid var(--br)">
+      <td style="${td}color:var(--tx);font-weight:500">${a.article}</td>
+      <td style="${td}text-align:center;font-family:var(--mono);color:var(--tx2)">${a.qty||"—"}</td>
+      <td style="${td}text-align:center;font-family:var(--mono);color:var(--tx3)">${a.cmds.size}</td>
+      <td style="${td}text-align:right;font-family:var(--mono);font-weight:700;color:var(--rd2)">${fmt(a.reste)}</td>
+    </tr>`).join("");
+
+  const th=`style="${td}font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--tx3);`;
+  box.innerHTML = rows.length ? `
+    <div class="card" style="padding:16px;border-left:3px solid var(--rd2)">
+      <div style="font-family:var(--mono);font-size:10px;color:var(--tx3);text-transform:uppercase">Somme nécessaire pour ${sel.length} commande(s) cochée(s)</div>
+      <div style="font-family:var(--mono);font-size:26px;font-weight:700;color:var(--rd2);margin:4px 0">${fmt(totalReste)}</div>
+      <div style="font-family:var(--mono);font-size:11px;color:var(--tx2)">Caisse actuelle : <strong>${fmt(caisse)}</strong> ·
+        ${apres>=0?`il resterait <strong style="color:var(--gr3)">${fmt(apres)}</strong> après achats`:`il manque <strong style="color:var(--rd2)">${fmt(-apres)}</strong>`}</div>
+    </div>
+    <div class="table-card"><div class="table-wrap">
+      <div style="padding:10px 14px;display:flex;gap:8px;align-items:center">
+        <strong style="color:var(--tx);font-size:12px">Commandes</strong>
+        <button class="btn-sm" onclick="budgetRecapAll(true)" style="padding:2px 8px;font-size:10px;margin-left:auto">Tout cocher</button>
+        <button class="btn-sm" onclick="budgetRecapAll(false)" style="padding:2px 8px;font-size:10px">Tout décocher</button>
+      </div>
+      <table id="budget-recap-cmd" style="width:100%;font-size:12px;border-collapse:collapse">
+        <thead><tr><td ${th}"></td><td ${th}">Commande</td><td ${th}text-align:right">Prévu</td><td ${th}text-align:right">Payé</td><td ${th}text-align:right">Reste</td></tr></thead>
+        <tbody>${lignesCmd}</tbody>
+        <tfoot><tr style="border-top:2px solid var(--br)"><td></td><td style="${td}font-weight:700;color:var(--tx)">Total coché</td>
+          <td style="${td}text-align:right;font-family:var(--mono)">${fmt(sel.reduce((s,x)=>s+x.t.totalPrevu,0))}</td>
+          <td style="${td}text-align:right;font-family:var(--mono);color:var(--gr3)">${fmt(sel.reduce((s,x)=>s+x.t.totalPaye,0))}</td>
+          <td style="${td}text-align:right;font-family:var(--mono);font-weight:700;color:var(--rd2)">${fmt(totalReste)}</td></tr></tfoot>
+      </table>
+      ${soldees?`<div style="padding:8px 14px;font-size:10px;color:var(--tx3)">${soldees} commande(s) déjà entièrement payée(s) non affichée(s).</div>`:""}
+    </div></div>
+    <div class="table-card"><div class="table-wrap">
+      <div style="padding:10px 14px;display:flex;gap:8px;align-items:center">
+        <strong style="color:var(--tx);font-size:12px">À acheter, article par article</strong>
+        <button class="btn-sm" onclick="exportTableCSV('budget-recap-art','reste_a_payer')" style="padding:2px 8px;font-size:10px;margin-left:auto">↓ CSV</button>
+        <button class="btn-sm" onclick="exportTableXLSX('budget-recap-art','reste_a_payer')" style="padding:2px 8px;font-size:10px">↓ Excel</button>
+      </div>
+      <table id="budget-recap-art" style="width:100%;font-size:12px;border-collapse:collapse">
+        <thead><tr><td ${th}">Article</td><td ${th}text-align:center">Qté à acheter</td><td ${th}text-align:center">Commandes</td><td ${th}text-align:right">Reste à payer</td></tr></thead>
+        <tbody>${lignesArt||`<tr><td colspan="4" class="empty">Aucune commande cochée</td></tr>`}</tbody>
+      </table>
+    </div></div>`
+  : `<div class="alert info"><span style="font-size:14px">✅</span><div><strong>Rien à payer</strong>Toutes les commandes affichées sont entièrement payées.</div></div>`;
 }
 
 function selectBudgetCmd(id){
@@ -9419,7 +9586,16 @@ function savePrixProduit(){
 
 function getPrixBadgeClass(t){ return t>=30?"pb-good":t>=15?"pb-mid":"pb-low"; }
 
+function sortPrixList(list){
+  return _sortList(list,_sortGet("prix","az"),p=>p.nom,{
+    prixasc:(x,y)=>calcProduit(x).prixVente-calcProduit(y).prixVente,
+    prixdesc:(x,y)=>calcProduit(y).prixVente-calcProduit(x).prixVente,
+    marge:(x,y)=>calcProduit(y).tauxBenef-calcProduit(x).tauxBenef
+  });
+}
+function setSortPrix(v){ _sortSet("prix",v); renderPrix(); }
 function renderPrix(){
+  document.querySelectorAll(".prix-sort-sel").forEach(s=>{ const m=_sortGet("prix","az"); if(s.value!==m) s.value=m; });
   initPrix();
   const prods = DB.prix;
   if(!document.getElementById("prix-kpis")) return;
@@ -9444,7 +9620,7 @@ function renderPrix(){
   document.getElementById("prix-table-count").textContent=prods.length+" produit(s)";
   const totals=prods.reduce((a,p)=>{const r=calcProduit(p);a.cout+=r.cout;a.prixVente+=r.prixVente;a.benefice+=r.benefice;return a;},{cout:0,prixVente:0,benefice:0});
   document.getElementById("prix-table-totals").textContent="CA potentiel: "+fmtAr(totals.prixVente)+" | Benefice total: "+fmtAr(totals.benefice);
-  document.getElementById("prix-comparison-body").innerHTML=prods.map(p=>{
+  document.getElementById("prix-comparison-body").innerHTML=sortPrixList(prods).map(p=>{
     const r=calcProduit(p); const bc=getPrixBadgeClass(r.tauxBenef);
     return `<tr><td>${p.nom||"—"}</td><td style="color:var(--tx3)">${p.grammage||"—"}</td><td>${fmtAr(r.tissu)}</td><td>${fmtAr(r.moe)}</td><td>${fmtAr(r.impression)}</td><td>${fmtAr(r.divers)}</td><td style="color:var(--rd2);font-weight:600">${fmtAr(r.cout)}</td><td>${fmtAr(r.margeAr)}</td><td style="color:var(--gd2);font-weight:600">${fmtAr(r.prixVente)}</td><td style="color:var(--gr3)">${fmtAr(r.benefice)}</td><td><span class="prix-badge-benef ${bc}">${r.tauxBenef}%</span></td><td style="white-space:nowrap"><button class="btn-sm" onclick="editPrixProduit('${p.id}')" style="padding:2px 6px;font-size:10px">✎</button> <button class="btn-sm danger" onclick="deletePrixProduitDirect('${p.id}')" style="padding:2px 6px;font-size:10px">×</button></td></tr>`;
   }).join("");
@@ -10333,7 +10509,7 @@ function prixRenderDD(){
   const list=document.getElementById("prix-dd-list"), dd=document.getElementById("prix-dd"); if(!list||!dd) return;
   const q=_pn(window._prixQ).trim(), mode=window._prixMode;
   const sel=(window.BK&&BK.sel["prix-dd-list"])||new Set();
-  let arr=[...(DB.prix||[])].sort((x,y)=>(x.nom||"").localeCompare(y.nom||"","fr",{sensitivity:"base"}));
+  let arr=sortPrixList(DB.prix||[]); const _alpha=["az","za"].includes(_sortGet("prix","az"));
   if(mode!=="all"){
     arr=q?arr.filter(p=>_pn(p.nom).includes(q)).sort((x,y)=>(_pn(y.nom).startsWith(q)?1:0)-(_pn(x.nom).startsWith(q)?1:0)).slice(0,8):[];
   }
@@ -10341,7 +10517,7 @@ function prixRenderDD(){
   let last="";
   list.innerHTML=arr.length?arr.map(p=>{
     const r=calcProduit(p), L=(p.nom||"#").trim().charAt(0).toUpperCase()||"#";
-    const lh=(mode==="all"&&L!==last)?'<div class="pcb-letter">'+L+'</div>':""; last=L;
+    const lh=(mode==="all"&&_alpha&&L!==last)?'<div class="pcb-letter">'+L+'</div>':""; last=L;
     return lh+'<div class="pcb-item" data-id="'+p.id+'" onclick="prixPick(\''+p.id+'\')">'+
       '<input type="checkbox" class="bk-cb" data-bk="prix-dd-list" data-id="'+p.id+'"'+(sel.has(String(p.id))?" checked":"")+' onclick="event.stopPropagation()">'+
       '<span class="pcb-name">'+(p.nom||"Produit")+'</span><span class="pcb-price">'+fmtAr(r.prixVente)+'</span></div>';
