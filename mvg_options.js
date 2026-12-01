@@ -1086,6 +1086,51 @@ window.renderAccueil = function(){
   renderAccueilExtras();
 };
 
+/* ═══════════ Renfort / Atelier partenaire : présentation en tableau (comme Fournisseurs) ═══════════ */
+window.moEdit = function(id){ const k=(DB.renforts||[]).some(x=>x.id===id)?"renfort":"atelier"; openModalMO(k,id); };
+BK.rx = /(?:editCommande|moEdit|openModal(?:Charge|Client|Fournisseur|Matiere|Vente))\('([^']+)'/;
+const MO_KEYS = {renfort:"renforts", atelier:"ateliersPartenaires"};
+Object.keys(MO_KEYS).forEach(kind=>{
+  const page=$("page-"+kind), grid=$("mo-list-"+kind); if(!page||!grid) return;
+  const oldFoot=$("mo-count-"+kind); if(oldFoot && oldFoot.parentNode.classList.contains("table-footer")) oldFoot.parentNode.remove();
+  const card=document.createElement("div"); card.className="table-card";
+  card.innerHTML='<div class="table-wrap"><table><thead><tr><th>Nom</th><th>Spécialité</th><th>Contact</th><th>Téléphone</th><th>Email</th><th>Adresse</th><th>Prestations &amp; tarifs</th><th>Notes</th><th></th></tr></thead><tbody id="mo-table-'+kind+'"></tbody></table></div><div class="table-footer"><span id="mo-count-'+kind+'">0</span></div>';
+  grid.replaceWith(card);
+  const jb=page.querySelector('.sh button[onclick^="exportMOJSON"]');
+  if(jb){
+    const mk=(lbl,fn)=>{ const b=document.createElement("button"); b.className="btn-sm"; b.style.cssText="margin-left:4px;padding:3px 8px;font-size:10px"; b.textContent=lbl; b.setAttribute("onclick",fn); return b; };
+    jb.parentNode.insertBefore(mk("↓ CSV","exportTableCSV('mo-table-"+kind+"','"+MO_CFG[kind].export+"')"),jb);
+    jb.parentNode.insertBefore(mk("↓ Excel","exportTableXLSX('mo-table-"+kind+"','"+MO_CFG[kind].export+"')"),jb);
+  }
+  // sélection multiple + suppression groupée (comme les autres tableaux)
+  const n="mo-table-"+kind; BK.cfg[n]={key:MO_KEYS[kind],label:MO_CFG[kind].pluriel};
+  BK.bar(n); BK.sync(n); new MutationObserver(()=>BK.sync(n)).observe($(n),{childList:true});
+});
+window.renderMO = function(kind){
+  const cfg=MO_CFG[kind]; if(!cfg) return;
+  const list=moList(kind);
+  const q=nz(($("mo-search-"+kind)?.value||"").trim());
+  const f=(!q?list.slice():list.filter(x=>nz([x.nom,x.specialite,x.contact,x.telephone,x.email,x.adresse,x.description,x.notes,...(x.prestations||[]).map(p=>p.nom)].join(" ")).includes(q)))
+    .sort((a,b)=>String(a.nom||"").localeCompare(String(b.nom||""),"fr",{sensitivity:"base",numeric:true}));
+  const tb=$("mo-table-"+kind);
+  if(tb) tb.innerHTML=f.length?f.map(x=>{
+    const pr=x.prestations||[];
+    const prTxt=pr.length?pr.slice(0,2).map(p=>esc(p.nom)+" "+moPrixTxt(p.prix)+(p.unite?"/"+esc(p.unite):"")).join(" · ")+(pr.length>2?" +"+(pr.length-2):""):"—";
+    return '<tr>'+
+      '<td style="font-weight:600;color:var(--tx)">'+esc(x.nom||"—")+'</td>'+
+      '<td>'+(x.specialite?'<span class="pb pb-mid" style="font-size:10px">'+esc(x.specialite)+"</span>":"—")+'</td>'+
+      '<td style="font-size:11px;color:var(--tx2)">'+esc(x.contact||"—")+'</td>'+
+      '<td style="font-family:var(--mono);color:var(--tx2);white-space:nowrap">'+esc(x.telephone||"—")+'</td>'+
+      '<td style="font-size:11px;color:var(--tx3)">'+esc(x.email||"—")+'</td>'+
+      '<td style="font-size:11px;color:var(--tx3);max-width:150px">'+esc(x.adresse||"—")+'</td>'+
+      '<td style="font-size:11px;color:var(--tx2);max-width:200px">'+prTxt+'</td>'+
+      '<td style="font-size:11px;color:var(--tx3);max-width:150px">'+esc(x.notes||"")+'</td>'+
+      '<td style="white-space:nowrap"><button class="btn-sm" onclick="moEdit(\''+esc(x.id)+'\')" style="padding:3px 8px;font-size:10px">✎</button>'+
+      '<button class="btn-sm danger" onclick="deleteMO(\''+kind+'\',\''+esc(x.id)+'\')" style="padding:3px 8px;font-size:10px;margin-left:4px">×</button></td></tr>';
+  }).join(""):'<tr><td colspan="9" class="empty">'+(q?"Aucun résultat pour cette recherche":cfg.vide)+"</td></tr>";
+  const c=$("mo-count-"+kind); if(c) c.textContent=f.length+(q?" / "+list.length:"")+" "+cfg.pluriel;
+};
+
 /* Bouton « Importer des contacts » dans chaque section concernée */
 ["clients","fournisseurs","matieres","renfort","atelier"].forEach(p=>{
   const sh=document.querySelector("#page-"+p+" .sh"); if(!sh) return;
