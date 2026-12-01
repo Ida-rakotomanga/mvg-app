@@ -616,9 +616,9 @@ tr:hover td{background:var(--s3);color:var(--tx)}
     <span id="acc-filtre-label" style="font-family:var(--mono);font-size:10px;color:var(--gd2);margin-left:4px"></span>
   </div>
 
-  <!-- ── SANTÉ GLOBALE ── -->
+  <!-- ── CHIFFRES CLÉS ── -->
   <div>
-    <div class="sh"><span class="sh-title">💊 Santé globale</span></div>
+    <div class="sh"><span class="sh-title">📊 Chiffres clés</span></div>
     <div class="kpi-grid" id="kpi-overview"></div>
   </div>
 
@@ -628,16 +628,16 @@ tr:hover td{background:var(--s3);color:var(--tx)}
     <div class="alert-row" id="alerts-container"></div>
   </div>
 
-  <!-- ── COMMANDES + CAISSE ── -->
-  <div class="g2">
-    <div>
-      <div class="sh"><span class="sh-title">📦 Commandes</span></div>
-      <div id="acc-commandes-resume"></div>
-    </div>
-    <div>
-      <div class="sh"><span class="sh-title">💰 Caisse</span></div>
-      <div id="acc-caisse-resume"></div>
-    </div>
+  <!-- ── ACCÈS RAPIDE (toutes les sections) ── -->
+  <div>
+    <div class="sh"><span class="sh-title">🧭 Accès rapide</span></div>
+    <div class="acc-quick" id="acc-quick"></div>
+  </div>
+
+  <!-- ── GRAPHIQUES ── -->
+  <div>
+    <div class="sh"><span class="sh-title">📈 Graphiques</span></div>
+    <div class="acc-charts" id="acc-charts"></div>
   </div>
 
   <!-- ── COMMANDES RÉCENTES ── -->
@@ -10638,6 +10638,7 @@ document.addEventListener("change",e=>{
 });
 BK.init();
 </script>
+<script src="mvg_options.js"></script>
 <script src="mvg_mobile.js"></script>
 </body>
 </html>
