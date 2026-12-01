@@ -681,6 +681,7 @@ window.renderPlanning = function(){
 
 /* ═══════════ 4. RÉPERTOIRE DE CONTACTS ═══════════ */
 const RP_DEST = {
+  clients:     {ic:"👤",nom:"Clients",aide:"Vos clients (fiche client avec statut et relance)"},
   fournisseurs:{ic:"🚚",nom:"Fournisseurs",aide:"Vendeurs de tissus, fournitures, impression…"},
   matieres:    {ic:"🧵",nom:"Matières premières",aide:"Fournisseurs de matière (tissu, fil…) — créés dans Fournisseurs, rattachables aux prix des matières"},
   renfort:     {ic:"🛠",nom:"Renfort",aide:"Personnes en renfort (couture, finition…)"},
@@ -797,7 +798,9 @@ window.rpImport = async function(ev){
   }
   ev.target.value="";
   save(); renderRepertoire();
-  toast(added+" contact(s) importé(s)"+(dup?" · "+dup+" doublon(s) ignoré(s)":"")+(bad?" · "+bad+" ligne(s) vide(s)":""),5000);
+  let extra="";
+  if(DB.rpAuto!==false){ const r=rpAutoClasser(); if(r.total) extra=" · ⚡ "+r.total+" classé(s) automatiquement ("+r.txt+")"; }
+  toast(added+" contact(s) importé(s)"+(dup?" · "+dup+" doublon(s) ignoré(s)":"")+(bad?" · "+bad+" ligne(s) vide(s)":"")+extra,8000);
 };
 function rpFiltered(){
   const q=($("rp-search")?.value||"").toLowerCase().trim();
@@ -820,7 +823,12 @@ function buildRepertoirePage(){
         '<button class="btn-sm danger" id="rp-del" onclick="rpSupprimer()" disabled>🗑 Supprimer</button>'+
         '<span id="rp-count" style="font-family:var(--mono);font-size:10px;color:var(--tx3);margin-left:auto"></span></div>'+
         '<div class="rp-list" id="rp-list"></div></div>'+
-      '<div class="rp-zones"><div class="rp-zone" style="border-style:solid">'+
+      '<div class="rp-zones"><div class="rp-zone" style="border-style:solid;border-color:var(--gd)">'+
+        '<h4>⚡ Classement automatique</h4><p style="font-family:var(--font);margin-bottom:6px">Un contact dont le <b>nom</b> (ou l\'entreprise) contient un de ces mots passe dans la rubrique. Séparez les mots par des virgules.</p>'+
+        Object.keys(RP_DEST).map(k=>'<div style="display:flex;gap:6px;align-items:center;margin-bottom:4px"><span style="width:130px;font-size:11px;color:var(--tx2)">'+RP_DEST[k].ic+" "+RP_DEST[k].nom+'</span><input type="text" class="inp" id="rp-rg-'+k+'" style="flex:1;padding:4px 8px;font-size:11px" placeholder="(aucun mot)" onchange="rpRegleSave(\''+k+'\',this.value)"></div>').join("")+
+        '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><button class="btn-sm gold" onclick="rpAutoBouton()">⚡ Classer maintenant</button>'+
+        '<label style="font-size:11px;color:var(--tx2);cursor:pointer"><input type="checkbox" id="rp-auto" onchange="rpAutoToggle(this.checked)"> Classer automatiquement à chaque import</label></div></div>'+
+      '<div class="rp-zone" style="border-style:solid">'+
         '<h4>Ranger la sélection dans…</h4>'+
         '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><select class="inp" id="rp-dest" style="flex:1;min-width:150px;padding:5px 8px;font-size:12px">'+Object.keys(RP_DEST).map(k=>'<option value="'+k+'">'+RP_DEST[k].ic+" "+RP_DEST[k].nom+"</option>").join("")+'</select>'+
         '<select class="inp" id="rp-portee" style="padding:5px 8px;font-size:12px"><option value="sel">la sélection</option><option value="all">tous les contacts affichés</option></select>'+
@@ -862,12 +870,15 @@ window.rpRangerBouton = function(){
   if(ids.length>1 && !confirm("Ranger "+ids.length+" contact(s) dans « "+RP_DEST[dest].nom+" » ?")) return;
   rpRanger(ids,dest);
 };
-function rpRanger(ids,dest){
-  if(!RP_DEST[dest] || !ids || !ids.length) return;
-  const src=rpList().filter(c=>ids.includes(c.id)); if(!src.length) return;
+function rpRanger(ids,dest,quiet){
+  if(!RP_DEST[dest] || !ids || !ids.length) return {ok:0,dup:0};
+  const src=rpList().filter(c=>ids.includes(c.id)); if(!src.length) return {ok:0,dup:0};
   const dom=($("rp-domaine")||{}).value||"";
   let cible, mk;
-  if(dest==="fournisseurs"||dest==="matieres"){
+  if(dest==="clients"){
+    cible=DB.clients=DB.clients||[];
+    mk=c=>({id:"cli_"+Date.now()+"_"+Math.random().toString(36).slice(2,6),nom:c.nom,telephone:c.tel||"",notes:[c.org,c.email,c.notes].filter(Boolean).join(" · "),createdAt:today()});
+  } else if(dest==="fournisseurs"||dest==="matieres"){
     cible=DB.fournisseurs=DB.fournisseurs||[];
     mk=c=>({id:"frs_"+Date.now()+"_"+Math.random().toString(36).slice(2,6),nom:c.org||c.nom,domaine:dom||(dest==="matieres"?"Tissu":"Autre"),contact:c.org?c.nom:"",telephone:c.tel||"",adresse:c.adresse||"",notes:[c.notes,c.email].filter(Boolean).join(" · "),origine:"repertoire"});
   } else {
@@ -883,8 +894,38 @@ function rpRanger(ids,dest){
   });
   DB.repertoire=rpList().filter(c=>!moved.has(c.id)); moved.forEach(id=>rpSel.delete(id));
   save();
-  toast(ok+" contact(s) rangé(s) dans « "+RP_DEST[dest].nom+" »"+(dup?" · "+dup+" déjà présent(s)":""),4500);
+  if(!quiet) toast(ok+" contact(s) rangé(s) dans « "+RP_DEST[dest].nom+" »"+(dup?" · "+dup+" déjà présent(s)":""),4500);
+  return {ok,dup};
 }
+/* — Classement automatique par mots-clés (dans le nom ou l'entreprise du contact) — */
+const RP_ORDRE = ["renfort","atelier","fournisseurs","matieres","clients"];
+const RP_REGLES_DEF = {renfort:["renfort"],atelier:["atelier"],fournisseurs:["fournisseur"],matieres:[],clients:["client"]};
+const nz = s => String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
+function rpRegles(){ return Object.assign({}, RP_REGLES_DEF, DB.rpRegles||{}); }
+function rpPlan(){
+  const R=rpRegles(), g={};
+  rpList().forEach(c=>{
+    const h=nz((c.nom||"")+" "+(c.org||""));
+    for(const d of RP_ORDRE){ if((R[d]||[]).some(k=>nz(k).trim() && h.includes(nz(k).trim()))){ (g[d]=g[d]||[]).push(c.id); break; } }
+  });
+  return g;
+}
+function rpPlanTxt(g){ return Object.keys(g).map(d=>g[d].length+" → "+RP_DEST[d].nom).join(", "); }
+function rpAutoClasser(quiet){
+  const g=rpPlan(); let total=0;
+  Object.keys(g).forEach(d=>{ const r=rpRanger(g[d],d,true); total+=r.ok+r.dup; });
+  return {total,txt:rpPlanTxt(g)};
+}
+window.rpAutoBouton = function(){
+  const g=rpPlan(), n=Object.values(g).reduce((s,a)=>s+a.length,0);
+  if(!n){ alert("Aucun contact ne correspond aux mots-clés actuels.\n(Un mot-clé est cherché dans le nom ou l'entreprise du contact.)"); return; }
+  if(!confirm("Classer automatiquement "+n+" contact(s) ?\n\n"+rpPlanTxt(g)+"\n\nLes autres restent dans le répertoire.")) return;
+  const r=rpAutoClasser(); toast("⚡ "+r.total+" contact(s) classé(s) : "+r.txt,6000);
+};
+window.rpRegleSave = function(d,v){
+  DB.rpRegles=DB.rpRegles||{}; DB.rpRegles[d]=v.split(",").map(s=>s.trim()).filter(Boolean); save();
+};
+window.rpAutoToggle = function(v){ DB.rpAuto=!!v; save(); };
 window.rpRanger = rpRanger;
 window.renderRepertoire = function(){
   buildRepertoirePage();
@@ -899,7 +940,9 @@ window.renderRepertoire = function(){
     (f.length>shown.length?'<div style="padding:10px;text-align:center"><button class="btn-sm" id="rp-more">Afficher la suite ('+(f.length-shown.length)+' restants)</button></div>':"")
     : '<div class="empty" style="padding:24px">'+(all.length?"Aucun contact ne correspond à la recherche":"Répertoire vide — importez un fichier de contacts (.vcf, .csv, .xlsx)")+"</div>";
   $("rp-count").textContent=f.length+(f.length!==all.length?" / "+all.length:"")+" contact(s)";
-  const cnt={fournisseurs:(DB.fournisseurs||[]).length,matieres:(DB.matieresPremieres||[]).length,renfort:(DB.renforts||[]).length,atelier:(DB.ateliersPartenaires||[]).length};
+  const R=rpRegles(); Object.keys(RP_DEST).forEach(k=>{ const i=$("rp-rg-"+k); if(i && document.activeElement!==i) i.value=(R[k]||[]).join(", "); });
+  const ca=$("rp-auto"); if(ca) ca.checked=DB.rpAuto!==false;
+  const cnt={clients:(DB.clients||[]).length,fournisseurs:(DB.fournisseurs||[]).length,matieres:(DB.matieresPremieres||[]).length,renfort:(DB.renforts||[]).length,atelier:(DB.ateliersPartenaires||[]).length};
   Object.keys(RP_DEST).forEach(k=>{ const e=$("rp-n-"+k); if(e) e.textContent = k==="matieres" ? cnt.matieres+" matière(s) · fournisseurs : "+cnt.fournisseurs : cnt[k]+" enregistré(s)"; });
   rpUpd();
 };
@@ -1042,6 +1085,19 @@ window.renderAccueil = function(){
   }
   renderAccueilExtras();
 };
+
+/* Bouton « Importer des contacts » dans chaque section concernée */
+["clients","fournisseurs","matieres","renfort","atelier"].forEach(p=>{
+  const sh=document.querySelector("#page-"+p+" .sh"); if(!sh) return;
+  const l=document.createElement("label"); l.className="btn-sm gold"; l.style.cssText="margin-left:4px;padding:3px 8px;font-size:10px;cursor:pointer";
+  l.title="Importer un fichier de contacts (Google CSV, vCard, Excel) puis les trier";
+  l.innerHTML='📇 Importer des contacts<input type="file" accept=".vcf,.csv,.txt,.xlsx,.xls" multiple style="display:none">';
+  l.querySelector("input").addEventListener("change",async e=>{
+    await rpImport(e);
+    goto("repertoire"); const d=$("rp-dest"); if(d) d.value=p;
+  });
+  sh.appendChild(l);
+});
 
 /* ═══════════ Branchements ═══════════ */
 RENDERS.accueil = window.renderAccueil;
