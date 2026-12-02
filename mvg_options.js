@@ -442,7 +442,14 @@ window.renderStock = function(){ _renderStock(); stkRenderList(); };
 
 /* — Vente directe <-> stock — */
 function stockHasVenteSelect(){ return !!$("vente-stock-id"); }
-function matchProdStock(it){ const n=(it.nom||"").trim().toLowerCase(); return (DB.prix||[]).find(p=>(p.nom||"").trim().toLowerCase()===n) || null; }
+function matchProdStock(it){
+  const nn=s=>String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().replace(/\s+/g," ").trim();
+  const n=nn(it.nom), full=nn(stkLabel(it)), P=DB.prix||[];
+  let m=P.find(p=>nn(p.nom)===n); if(m) return m;
+  // sinon : le nom du produit Prix & Marges est contenu dans le nom du stock (ou l'inverse) — on garde le plus long
+  const c=P.filter(p=>{ const k=nn(p.nom); return k.length>=4 && (full.includes(k)||n.includes(k)||k.includes(n)); }).sort((a,b)=>nn(b.nom).length-nn(a.nom).length);
+  return c[0]||null;
+}
 function annulerMouvementsVente(venteId){ (DB.stock&&DB.stock.mouvements||[]).forEach(m=>{ if(m.venteId===venteId && !m.annule){ m.annule=true; m.annuleAt=today(); } }); }
 function sortiePourVente(venteId,itemId,qty,date,label){
   initStock();
@@ -464,6 +471,7 @@ window.venteStockChange = function(silent){
   if(silent===true) return;
   if(!$("vente-article").value) $("vente-article").value=stkLabel(it);
   if(!$("vente-pu").value && it.prixVente) $("vente-pu").value=it.prixVente;
+  const pm=matchProdStock(it); if(pm && !$("vente-prix-id").value) $("vente-prix-id").value=pm.id;
   updateVenteTotal();
 };
 (function(){
@@ -503,6 +511,7 @@ window.saveVente = function(){
   annulerMouvementsVente(v.id);
   if(sid){
     const it=DB.stock.items.find(i=>i.id===sid);
+    if(!v.prixId && it){ const pm=matchProdStock(it); if(pm) v.prixId=pm.id; }
     v.stockItemId=sid; sortiePourVente(v.id,sid,v.qty||1,v.date,it?stkLabel(it):(v.article||""));
   } else delete v.stockItemId;
   save();
@@ -562,7 +571,7 @@ window.saveMouvement = function(){
   if(rep===null) return;
   const pu=num(rep); if(!pu) return;
   const prod=matchProdStock(it), cout=prod?(calcProduit(prod).cout||0):0;
-  const v={id:"vd_"+Date.now(),canal:"Boutique physique",date:m.date||today(),prixId:prod?prod.id:"",article:stkLabel(it),pu,qty,total:Math.round(pu*qty),coutUnitaire:cout,margeBrute:Math.round((pu-cout)*qty),notes:"Depuis le stock",stockItemId:it.id};
+  const v={id:"vd_"+Date.now(),canal:"Boutique physique",date:m.date||today(),prixId:prod?prod.id:"",article:stkLabel(it),pu,qty,total:Math.round(pu*qty),coutUnitaire:cout,margeBrute:Math.round((pu-cout)*qty),notes:"Depuis le stock",stockItemId:it.id,heure:_hmNow()};
   DB.ventesDirectes=DB.ventesDirectes||[]; DB.ventesDirectes.unshift(v); m.venteId=v.id;
   save(); toast("Vente directe créée ✓");
 };

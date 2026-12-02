@@ -1091,7 +1091,7 @@ tr:hover td{background:var(--s3);color:var(--tx)}
       <div class="table-wrap">
         <table id="releve-table-full">
           <thead><tr>
-            <th>Date</th><th>Libellé</th><th>Type</th>
+            <th>Date</th><th>Heure</th><th>Libellé</th><th>Commande / Client</th><th>Type</th>
             <th style="color:var(--gr3)">Crédit (+)</th>
             <th style="color:var(--rd2)">Débit (−)</th>
             <th style="color:var(--gd2)">Solde</th>
@@ -3902,9 +3902,9 @@ function savePrelevement(){
   if(!DB.prelevements) DB.prelevements=[];
   if(editId){
     const idx = DB.prelevements.findIndex(x=>x.id===editId);
-    if(idx>=0) DB.prelevements[idx] = {id:editId, montant, date, motif};
+    if(idx>=0) DB.prelevements[idx] = {id:editId, montant, date, motif, heure:DB.prelevements[idx].heure};
   } else {
-    DB.prelevements.push({id:"prel_"+Date.now(), montant, date, motif});
+    DB.prelevements.push({id:"prel_"+Date.now(), montant, date, motif, heure:_hmNow()});
   }
   save();
   closeModal("modal-prelevement");
@@ -3969,8 +3969,8 @@ function saveApport(){
   const a = { id: editId||"ap_"+Date.now(), montant, date,
     desc: document.getElementById("apport-desc").value.trim()||"Apport personnel" };
   if(!DB.apports) DB.apports=[];
-  if(editId){ const idx=DB.apports.findIndex(x=>x.id===editId); if(idx>=0) DB.apports[idx]=a; }
-  else DB.apports.unshift(a);
+  if(editId){ const idx=DB.apports.findIndex(x=>x.id===editId); if(idx>=0){ a.heure=DB.apports[idx].heure; DB.apports[idx]=a; } }
+  else { a.heure=_hmNow(); DB.apports.unshift(a); }
   save(); closeModal("modal-apport");
 }
 
@@ -3982,6 +3982,9 @@ function deleteApport(){
 }
 
 // ── Relevé de caisse (entrées + sorties + solde running) ──────
+function _hmNow(){ return new Date().toTimeString().slice(0,5); } // « HH:MM »
+function _hmFmt(h){ return /^\d{1,2}:\d{2}/.test(h||"") ? String(h).slice(0,5).replace(/^(\d):/,"0$1:") : ""; }
+function _refCmd(c){ return c ? "#"+c.id+" · "+(c.client||"Client") : ""; }
 function buildReleve(borneFn){
   const mouvements = [];
   // Capital (entrée de base)
@@ -3990,7 +3993,7 @@ function buildReleve(borneFn){
   }
   // Apports personnels
   (DB.apports||[]).forEach(a=>{
-    mouvements.push({date:a.date||"",lib:a.desc||"Apport personnel",type:"Apport",credit:a.montant||0,debit:0,id:a.id,typeTx:"apport"});
+    mouvements.push({date:a.date||"",heure:a.heure,lib:a.desc||"Apport personnel",type:"Apport",credit:a.montant||0,debit:0,id:a.id,typeTx:"apport"});
   });
   // Soldes d'ouverture mensuels
   ;(DB.soldesDepart||[]).forEach(sd=>{
@@ -4002,32 +4005,31 @@ function buildReleve(borneFn){
       const labels = {acompte_initial:"Acompte",versement_manuel:"Versement",solde_auto_soldee:"Solde (mise en Soldée)"};
       c.versements.forEach(v=>{
         const lbl = labels[v.type]||"Versement";
-        const heureStr = v.heure ? " "+v.heure : "";
-        mouvements.push({date:v.date||c.date||"",lib:lbl+" #"+c.id+" — "+c.client+heureStr,type:"Versement client",credit:v.montant||0,debit:0,id:v.id,typeTx:"acompte",cmdId:c.id});
+        mouvements.push({date:v.date||c.date||"",heure:v.heure,lib:lbl+" #"+c.id+" — "+c.client,type:"Versement client",credit:v.montant||0,debit:0,id:v.id,typeTx:"acompte",cmdId:c.id,ref:_refCmd(c)});
       });
     } else if((c.acompte||0)>0){
       // Compatibilité — commandes créées avant l'historique des versements
-      mouvements.push({date:c.date||"",lib:"Acompte #"+c.id+" — "+c.client,type:"Acompte client",credit:c.acompte||0,debit:0,id:null,typeTx:"acompte",cmdId:c.id});
+      mouvements.push({date:c.date||"",lib:"Acompte #"+c.id+" — "+c.client,type:"Acompte client",credit:c.acompte||0,debit:0,id:null,typeTx:"acompte",cmdId:c.id,ref:_refCmd(c)});
     }
   });
   // Ventes directes (entrées)
   ;(DB.ventesDirectes||[]).forEach(v=>{
-    mouvements.push({date:v.date||"",lib:"Vente directe — "+(v.article||"")+" ("+(v.canal||"")+")",type:"Vente directe",credit:v.total||0,debit:0,id:v.id,typeTx:"vente"});
+    mouvements.push({date:v.date||"",heure:v.heure,lib:"Vente directe — "+(v.article||"")+" ("+(v.canal||"")+")",type:"Vente directe",credit:v.total||0,debit:0,id:v.id,typeTx:"vente",ref:(v.client||v.clientNom||"")});
   });
   // Charges (sorties)
   ;(DB.charges||[]).forEach(c=>{
-    mouvements.push({date:c.date||"",lib:c.desc||c.libelle||c.cat||"Charge",type:c.type==="fixe"?"Charge fixe":"Charge variable",credit:0,debit:c.montant||0,id:c.id,typeTx:"charge"});
+    mouvements.push({date:c.date||"",heure:c.heure,lib:c.desc||c.libelle||c.cat||"Charge",type:c.type==="fixe"?"Charge fixe":"Charge variable",credit:0,debit:c.montant||0,id:c.id,typeTx:"charge"});
   });
   // Budget commandes (sorties — achats matières confirmés)
   DB.commandes.forEach(c=>{
     (c.budgetPaiements||[]).forEach(p=>{
-      mouvements.push({date:p.date||"",lib:"Budget #"+c.id+" — "+(p.article||""),type:"Budget commande",credit:0,debit:p.montant||0,id:c.id+"_"+p.article,typeTx:"budget",cmdId:c.id,article:p.article});
+      mouvements.push({date:p.date||"",heure:p.heure,lib:"Budget #"+c.id+" — "+(p.article||""),type:"Budget commande",credit:0,debit:p.montant||0,id:c.id+"_"+p.article,typeTx:"budget",cmdId:c.id,article:p.article,ref:_refCmd(c)});
     });
   });
   // Remises fournisseur (crédits)
   DB.commandes.forEach(c=>{
     (c.remises||[]).forEach(r=>{
-      mouvements.push({date:r.date||c.date||"",lib:"Remise fournisseur — #"+c.id+(r.motif?" ("+r.motif+")":""),type:"Remise",credit:r.montant||0,debit:0,id:"rem_"+c.id+"_"+r.id,typeTx:"remise",cmdId:c.id,remiseId:r.id});
+      mouvements.push({date:r.date||c.date||"",heure:r.heure,lib:"Remise fournisseur — #"+c.id+(r.motif?" ("+r.motif+")":""),type:"Remise",credit:r.montant||0,debit:0,id:"rem_"+c.id+"_"+r.id,typeTx:"remise",cmdId:c.id,remiseId:r.id,ref:_refCmd(c)});
     });
   });
   // Versements salaires (sorties)
@@ -4038,7 +4040,7 @@ function buildReleve(borneFn){
         : v.type==="avance_sansdeduction"
           ? `Avance salaire (sans déduction) — ${emp.nom}`
           : `Avance salaire — ${emp.nom}`;
-      mouvements.push({date:v.date||"",lib,type:"Salaire",credit:0,debit:v.montant||0,id:emp.id+"_"+v.id,typeTx:"salaire",empId:emp.id,versId:v.id});
+      mouvements.push({date:v.date||"",heure:v.heure,lib,type:"Salaire",credit:0,debit:v.montant||0,id:emp.id+"_"+v.id,typeTx:"salaire",empId:emp.id,versId:v.id});
     });
   });
   const soldees = DB.commandes.filter(c=>c.statut==="soldee"||(c.statut==="delivered"&&(c.acompte||0)>=(c.montant||0)));
@@ -4054,18 +4056,18 @@ function buildReleve(borneFn){
       }
       const pct = pctProduit!==null ? pctProduit : (env.pct||0);
       const contrib = Math.round(base*pct/100);
-      if(contrib>0) mouvements.push({date:c.date||"",lib:"Mise de côté enveloppe — "+env.nom+" ("+pct+"%) — #"+c.id,type:"Réservation enveloppe",credit:0,debit:contrib,id:c.id+"_env_"+env.id,typeTx:"enveloppe"});
+      if(contrib>0) mouvements.push({date:c.date||"",lib:"Mise de côté enveloppe — "+env.nom+" ("+pct+"%) — #"+c.id,type:"Réservation enveloppe",credit:0,debit:contrib,id:c.id+"_env_"+env.id,typeTx:"enveloppe",ref:_refCmd(c)});
     });
   });
   // Prélèvements dirigeant (sorties)
   ;(DB.prelevements||[]).forEach(p=>{
-    mouvements.push({date:p.date||"",lib:"Prélèvement dirigeant"+(p.motif?" — "+p.motif:""),type:"Prélèvement",credit:0,debit:p.montant||0,id:p.id,typeTx:"prelevement"});
+    mouvements.push({date:p.date||"",heure:p.heure,lib:"Prélèvement dirigeant"+(p.motif?" — "+p.motif:""),type:"Prélèvement",credit:0,debit:p.montant||0,id:p.id,typeTx:"prelevement"});
   });
   // Trier par date
   mouvements.sort((a,b)=>{
     if(a.date==="0000-00-00") return -1;
     if(b.date==="0000-00-00") return 1;
-    return a.date.localeCompare(b.date);
+    return a.date.localeCompare(b.date) || _hmFmt(a.heure).localeCompare(_hmFmt(b.heure));
   });
   // Filtrer par période
   const filtered = borneFn ? mouvements.filter(m=>m.date==="0000-00-00"||borneFn(m.date)) : mouvements;
@@ -4212,14 +4214,16 @@ function renderCaisse(){
       if(releveSupprimable[m.typeTx]) delBtn += `<button class="btn-sm" onclick="deleteReleveRow(${idx})" style="padding:2px 6px;font-size:10px;color:var(--rd2)" title="Supprimer">🗑</button>`;
       return `<tr>
         <td style="font-family:var(--mono);font-size:11px;color:var(--tx3)">${m.date==="0000-00-00"?"—":m.date}</td>
+        <td style="font-family:var(--mono);font-size:11px;color:var(--tx3);white-space:nowrap">${_hmFmt(m.heure)||"—"}</td>
         <td style="font-weight:500;color:var(--tx)">${m.lib}</td>
+        <td style="font-size:11px;color:var(--tx2)">${m.ref||"—"}</td>
         <td><span style="font-family:var(--mono);font-size:10px;color:${typeColors[m.typeTx]||"var(--tx3)"};background:var(--s3);padding:2px 6px;border-radius:4px">${typeBadges[m.typeTx]||m.type}</span></td>
         <td style="font-family:var(--mono);font-weight:700;color:var(--gr3)">${m.credit>0?"+"+fmt(m.credit):"—"}</td>
         <td style="font-family:var(--mono);font-weight:700;color:var(--rd2)">${m.debit>0?"−"+fmt(m.debit):"—"}</td>
         <td style="font-family:var(--mono);font-weight:700;color:${soldeColor}">${fmt(m.solde)}</td>
         <td style="white-space:nowrap">${delBtn}</td>
       </tr>`;
-    }).join("") : `<tr><td colspan="7" class="empty">Aucun mouvement — ajoutez un capital dans Paramètres</td></tr>`;
+    }).join("") : `<tr><td colspan="9" class="empty">Aucun mouvement — ajoutez un capital dans Paramètres</td></tr>`;
   }
   const totalCredit = releve.reduce((s,m)=>s+m.credit,0);
   const totalDebit  = releve.reduce((s,m)=>s+m.debit,0);
@@ -4432,7 +4436,7 @@ function updateCaissePreview(){
 let _cmdRemises = [];
 
 function addRemiseLigne(){
-  _cmdRemises.push({id:"rem_"+Date.now(), motif:"", montant:0, date:today()});
+  _cmdRemises.push({id:"rem_"+Date.now(), motif:"", montant:0, date:today(), heure:_hmNow()});
   buildRemisesDOM();
 }
 
@@ -5644,8 +5648,8 @@ function saveChargeTx(){
     desc:document.getElementById("charge-desc").value.trim()
   };
   if(!DB.charges) DB.charges=[];
-  if(editId){const idx=DB.charges.findIndex(c=>c.id===editId);if(idx>=0)DB.charges[idx]=tx;}
-  else DB.charges.unshift(tx);
+  if(editId){const idx=DB.charges.findIndex(c=>c.id===editId);if(idx>=0){tx.heure=DB.charges[idx].heure;DB.charges[idx]=tx;}}
+  else {tx.heure=_hmNow();DB.charges.unshift(tx);}
   save(); closeModal("modal-charge");
 }
 
@@ -6322,10 +6326,10 @@ function saveVersementSalaire(){
   if(editVersId){
     // Mode modification
     const idx = emp.versements.findIndex(v=>v.id===editVersId);
-    if(idx>=0) emp.versements[idx] = {id:editVersId, montant, date, mois, type};
+    if(idx>=0) emp.versements[idx] = {id:editVersId, montant, date, mois, type, heure:emp.versements[idx].heure};
   } else {
     // Mode création
-    emp.versements.push({id:"v_"+Date.now(), montant, date, mois, type});
+    emp.versements.push({id:"v_"+Date.now(), montant, date, mois, type, heure:_hmNow()});
   }
   delete document.getElementById("versement-employe-id").dataset.editVersId;
   save(); closeModal("modal-versement"); renderCharges();
@@ -7588,7 +7592,7 @@ function saveBudgetPay(){
   const c = DB.commandes.find(x=>x.id===cmdId);
   if(!c) return;
   if(!c.budgetPaiements) c.budgetPaiements=[];
-  c.budgetPaiements.push({article, montant, date});
+  c.budgetPaiements.push({article, montant, date, heure:_hmNow()});
   save(); closeModal("modal-budget-pay");
   renderBudget();
 }
@@ -7733,8 +7737,9 @@ function saveVente(){
   if(!DB.ventesDirectes) DB.ventesDirectes=[];
   if(editId){
     const idx=DB.ventesDirectes.findIndex(x=>x.id===editId);
-    if(idx>=0) DB.ventesDirectes[idx]=vente;
+    if(idx>=0){ vente.heure=DB.ventesDirectes[idx].heure; DB.ventesDirectes[idx]=vente; }
   } else {
+    vente.heure=_hmNow();
     DB.ventesDirectes.unshift(vente);
   }
   save(); closeModal("modal-vente");
@@ -9870,7 +9875,7 @@ function confirmerOrdreProd(){
   if(!DB.charges) DB.charges=[];
   DB.charges.push({
     id:"ch_"+Date.now(), type:"variable", cat:"Production stock",
-    montant:coutTotal, date,
+    montant:coutTotal, date, heure:_hmNow(),
     desc:"Production "+qty+"x "+stockItem.nom+(externe?" (MOE externe: "+moeNom+")":" (MOE interne)")
   });
 
