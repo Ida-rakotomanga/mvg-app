@@ -5674,10 +5674,12 @@ function renderProdEtapes(){
 
   el.innerHTML=_prodEtapes.length
     ? _prodEtapes.map((e,i)=>{
+        const _gh=(e.groupe&&(i===0||_prodEtapes[i-1].groupe!==e.groupe))?`<div style="font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--gd2);margin:12px 0 2px;padding-bottom:3px;border-bottom:1px solid var(--br)">${_rlEsc(e.groupe)}</div>`:"";
+        const _det=e.det?`<div style="font-size:10px;color:var(--tx3);margin:0 0 5px 28px;line-height:1.45">${_rlEsc(e.det)}${e.dureeMin?` <b>· ⏱ ${e.continu?Math.round(e.dureeMin/60)+" h d'attente":(e.dureeMin<60?e.dureeMin+" min":Math.floor(e.dureeMin/60)+" h "+String(Math.round(e.dureeMin%60)).padStart(2,"0"))}</b>`:""}</div>`:"";
         const ic=e.statut==="done"?"✓":e.statut==="en_cours"?"▶":"○";
         const icColor=e.statut==="done"?"var(--gr3)":e.statut==="en_cours"?"var(--am2)":"var(--tx3)";
         const empSel=emps.map(emp=>`<option value="${emp.id}" ${e.assigneEmpId===emp.id?"selected":""}>${_rlEsc(emp.nom)}</option>`).join("");
-        return `<div style="padding:8px 0;border-bottom:0.5px solid var(--br)">
+        return _gh+`<div style="padding:8px 0;border-bottom:0.5px solid var(--br)">
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px">
             <span onclick="_cycleProdStatut(${i})" style="cursor:pointer;font-size:16px;color:${icColor};flex-shrink:0;width:20px;text-align:center" title="Clic → changer statut">${ic}</span>
             <input type="text" class="inp" value="${(e.nom||"").replace(/"/g,'&quot;')}"
@@ -5685,7 +5687,7 @@ function renderProdEtapes(){
               oninput="_prodEtapes[${i}].nom=this.value"
               style="flex:1;font-size:12px">
             <button onclick="_delProdEtape(${i})" style="background:none;border:none;color:var(--rd2);cursor:pointer;font-size:16px;padding:0 4px">×</button>
-          </div>
+          </div>${_det}
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-left:28px">
             <div>
               <div style="font-size:9px;color:var(--tx3);margin-bottom:2px">Début</div>

@@ -598,43 +598,178 @@ window.annulerMouvement = function(id){
   del.parentNode.insertBefore(b,del);
 })();
 
-/* ═══════════ 3. PLANNING DE PRODUCTION PAR DÉFAUT ═══════════ */
-const PT_DEF = [{nom:"Coupe",w:15},{nom:"Couture / Assemblage",w:40},{nom:"Impression / Broderie",w:20},{nom:"Finitions & contrôle",w:15},{nom:"Emballage",w:10}];
-function prodTemplate(){ const t=DB.prodTemplate; return (Array.isArray(t)&&t.length)?t:PT_DEF; }
-function buildPlan(c){
-  const tpl=prodTemplate(), tot=tpl.reduce((s,t)=>s+(t.w||1),0);
-  let start=midnight();
-  if(c.date){ const d=new Date(c.date+"T00:00:00"); if(!isNaN(d) && d>start) start=d; }
-  let end;
-  if(c.dateLivraison){ end=new Date(c.dateLivraison+"T00:00:00"); end.setDate(end.getDate()-1); }
-  else { end=new Date(start); end.setDate(end.getDate()+7); }
-  if(end<start){ end=new Date(start); end.setDate(end.getDate()+1); }
-  // jours ouvrés (lun–sam), 8h–17h = 540 min / jour
-  const days=[]; for(let d=new Date(start); d<=end; d.setDate(d.getDate()+1)){ if(d.getDay()!==0) days.push(new Date(d)); }
-  if(!days.length) days.push(new Date(start));
-  const DAY=540, total=days.length*DAY;
-  const at=(p,isEnd)=>{ let di=Math.floor(p/DAY), mi=p%DAY; if(isEnd && mi===0 && p>0){ di-=1; mi=DAY; } di=Math.min(Math.max(di,0),days.length-1); const d=new Date(days[di]); d.setHours(8,0,0,0); d.setMinutes(d.getMinutes()+mi); return d; };
-  let pos=0; const etapes=[]; const ts=Date.now();
-  tpl.forEach((t,i)=>{
-    const len = i===tpl.length-1 ? total-pos : Math.round(total*(t.w||1)/tot);
-    etapes.push({id:"pe_"+ts+"_"+i,nom:t.nom,statut:"todo",dateDebut:fl(at(pos,false)),dateFin:fl(at(pos+len,true)),assigneEmpId:"",assigneEmp:"",assigneAtelier:""});
-    pos+=len;
-  });
-  return {dateEntree:etapes[0].dateDebut, dateSortie:etapes[etapes.length-1].dateFin, etapes};
+/* ═══════════ 3. PLANNING DE PRODUCTION (étapes détaillées par article) ═══════════ */
+// <<PLAN-CORE
+// Étapes construites d'après les pratiques de confection (coupe → couture → personnalisation → finitions → contrôle → emballage).
+// Durées = temps de travail estimé (minutes fixes + minutes par pièce). Modifiables ensuite étape par étape.
+// Recherche de tissu et matières premières : TOUJOURS 24 h (attente continue, pas du temps de travail).
+const PLAN_DAY_START = 8*60, PLAN_DAY_END = 17*60;   // jours ouvrés lun–sam, 8h–17h
+const PLAN_ACHAT_MIN = 24*60;
+function planClasse(nom){
+  const s=String(nom||"").toLowerCase();
+  if(/hood|sweat|pull|capuche|polaire/.test(s)) return "hoodie";
+  if(/t[\s-]?shirt|tee[\s-]?shirt|tshirt|polo|d[ée]bardeur|maillot/.test(s)) return "tshirt";
+  if(/bandouli|sac|pochette|tote|cabas|banane|trousse|besace|sacoche/.test(s)) return "sac";
+  return "generique";
 }
+const PLAN_CLASSE_NOM = {tshirt:"T-shirt",hoodie:"Hoodie / sweat",sac:"Sac / bandoulière",generique:"Article"};
+// [clé, nom, détail, minutes fixes, minutes par pièce, dépend de (clés de l'article)]  — "pre" = préparé pendant la recherche des matières
+const PLAN_GABARITS = {
+  tshirt:[
+    ["prep","Fiche technique, patron & plan de coupe","Confirmer tailles, couleurs et visuel ; choisir le patron par taille ; tracer le plan de coupe dans le sens du droit-fil pour limiter les chutes ; préparer le fichier d'impression.",90,0,["@valid"],true],
+    ["film","Impression du film DTF","Imprimer le visuel sur film PET (encre couleur + blanc), poudrer, puis cuire/sécher le film (environ 2–3 min à 100–120 °C selon le fabricant).",60,2,["@recep"]],
+    ["coupe","Coupe du tissu","Étaler le tissu, couper devant, dos, manches et bande de col ; trier et numéroter par taille ; ranger les lots.",30,4,["prep","@recep"]],
+    ["couture","Couture / assemblage","Épaules, pose du col (bord-côte), manches, coutures de côté, ourlets du bas et des manches.",30,22,["coupe"]],
+    ["presse","Pressage du visuel DTF","Préchauffer le t-shirt quelques secondes, positionner le film, presser (environ 15–20 s vers 150–165 °C selon le film), laisser refroidir puis peler.",15,4,["couture","film"]],
+    ["fin","Finitions","Couper les fils, vaporiser/repasser, poser l'étiquette MVG et l'étiquette de taille.",15,4,["presse"]],
+    ["qc","Contrôle qualité","Vérifier coutures, mesures par taille, taches, tenue et alignement du visuel ; écarter les défauts à reprendre.",15,2,["fin"]],
+    ["emb","Emballage — sortie de production","Plier, étiqueter, mettre en sachet ou boîte, regrouper la commande pour la remise au client.",15,2,["qc"]]
+  ],
+  hoodie:[
+    ["prep","Fiche technique, patron & plan de coupe","Confirmer tailles, couleurs et visuel ; patron par taille (corps, manches, capuche, poche) ; plan de coupe économe en tissu ; préparer le fichier d'impression.",120,0,["@valid"],true],
+    ["film","Impression du film DTF","Imprimer le visuel sur film PET (encre couleur + blanc), poudrer, puis cuire/sécher le film.",60,2,["@recep"]],
+    ["coupe","Coupe du tissu et des bords-côtes","Couper corps, manches, capuche (2 pièces), poche kangourou, bords-côtes (poignets, bas) ; trier par taille.",40,8,["prep","@recep"]],
+    ["corps","Assemblage du corps et des manches","Épaules, pose des manches, coutures de côté.",30,20,["coupe"]],
+    ["capuche","Capuche & poche kangourou","Assembler et doubler la capuche, passer le cordon (œillets), coudre la poche kangourou, fixer la capuche au col.",20,18,["corps"]],
+    ["bords","Bords-côtes (poignets & bas)","Monter les poignets et le bas du hoodie en respectant l'élasticité des bords-côtes.",15,12,["capuche"]],
+    ["presse","Pressage du visuel DTF","Préchauffer, positionner le film, presser, refroidir puis peler (réglages selon le film).",15,5,["bords","film"]],
+    ["fin","Finitions","Couper les fils, vapeur/repassage, étiquette MVG et étiquette de taille, cordon.",15,5,["presse"]],
+    ["qc","Contrôle qualité","Vérifier coutures, mesures, symétrie capuche/poche, élasticité des bords, tenue du visuel.",15,3,["fin"]],
+    ["emb","Emballage — sortie de production","Plier, étiqueter, mettre en sachet ou boîte, regrouper la commande.",15,3,["qc"]]
+  ],
+  sac:[
+    ["prep","Fiche technique, patrons & plan de coupe","Confirmer dimensions, couleurs, visuel ; patrons panneaux, doublure, poches, sangle ; définir fermetures et quincaillerie.",90,0,["@valid"],true],
+    ["coupe","Coupe tissu, doublure et renforts","Couper panneaux, doublure, entoilage/renforts, bandes de sangle ; trier par pièce.",30,6,["prep","@recep"]],
+    ["perso","Personnalisation (logo)","Appliquer le logo : DTF, patch ou broderie, avant l'assemblage.",30,4,["coupe"]],
+    ["sangle","Fabrication de la sangle et des renforts","Coudre la sangle (largeur et solidité selon la charge), préparer les renforts des points d'ancrage.",20,10,["coupe"]],
+    ["panneaux","Couture des panneaux & doublure","Assembler les panneaux, coudre poches intérieures et doublure.",30,20,["perso"]],
+    ["quinc","Pose fermeture éclair & quincaillerie","Poser la fermeture (adhésif double face pour un tracé droit), boucles, anneaux, pressions.",15,10,["panneaux"]],
+    ["ancrage","Assemblage de la sangle","Fixer la sangle sur ses ancrages avec coutures renforcées (carré croisé).",15,8,["quinc","sangle"]],
+    ["fin","Finitions","Couper les fils, retourner et mettre en forme, étiquette MVG.",15,4,["ancrage"]],
+    ["qc","Contrôle qualité","Tirer sur la sangle et les ancrages, tester la fermeture, vérifier coutures, symétrie et logo.",15,3,["fin"]],
+    ["emb","Emballage — sortie de production","Bourrer légèrement, mettre en sachet ou boîte, étiqueter, regrouper la commande.",15,3,["qc"]]
+  ],
+  generique:[
+    ["prep","Fiche technique & patron","Confirmer tailles, couleurs, visuel ; préparer le patron et le plan de coupe.",90,0,["@valid"],true],
+    ["coupe","Coupe","Couper et trier les pièces.",30,5,["prep","@recep"]],
+    ["conf","Confection / assemblage","Assembler l'article selon la fiche technique.",30,25,["coupe"]],
+    ["perso","Personnalisation (impression / broderie / logo)","Appliquer le visuel ou le logo.",20,5,["conf"]],
+    ["fin","Finitions","Couper les fils, repasser, étiquette MVG.",15,4,["perso"]],
+    ["qc","Contrôle qualité","Vérifier coutures, mesures et aspect.",15,2,["fin"]],
+    ["emb","Emballage — sortie de production","Plier, étiqueter, mettre en sachet ou boîte, regrouper la commande.",15,2,["qc"]]
+  ]
+};
+function planNextWork(d){
+  d=new Date(d);
+  for(let i=0;i<20;i++){
+    const m=d.getHours()*60+d.getMinutes();
+    if(d.getDay()===0 || m>=PLAN_DAY_END){ d.setDate(d.getDate()+1); d.setHours(8,0,0,0); continue; }
+    if(m<PLAN_DAY_START){ d.setHours(8,0,0,0); }
+    return d;
+  }
+  return d;
+}
+function planAddWork(d, minutes){
+  d=planNextWork(d);
+  let left=Math.max(1,Math.round(minutes));
+  for(let i=0;i<400 && left>0;i++){
+    const avail=PLAN_DAY_END-(d.getHours()*60+d.getMinutes());
+    if(left<=avail){ d=new Date(d.getTime()+left*60000); left=0; }
+    else { left-=avail; d=new Date(d); d.setDate(d.getDate()+1); d.setHours(8,0,0,0); d=planNextWork(d); }
+  }
+  return d;
+}
+function planFmt(d){ const p=n=>String(n).padStart(2,"0"); return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes()); }
+function planLignes(c){
+  const L=(c.lignes||[]).filter(l=>l&&(l.article||l.produit));
+  if(L.length) return L.map(l=>({nom:String(l.article||l.produit||"Article"), qty:Math.max(1,Math.round(parseFloat(l.qty)||1))}));
+  const t=String(c.articles||"").trim();
+  return [{nom:t||"Article", qty:1}];
+}
+// Construit les étapes d'une commande. Retourne {dateEntree, dateSortie, etapes}.
+function planBuild(c, nowDate){
+  const now=nowDate||new Date();
+  let base=new Date(now);
+  if(c.date){ const d=new Date(c.date+"T08:00:00"); if(!isNaN(d) && d>base) base=d; }
+  const lignes=planLignes(c), etapes=[], fin={};          // fin[clé] = fin de l'étape (Date)
+  let libre=planNextWork(base);                              // l'équipe est libre à partir de…
+  const ts=Date.now(); let n=0;
+  const push=(cle,nom,det,groupe,debut,fn,minutes,continu,extra)=>{
+    etapes.push(Object.assign({id:"pe_"+ts+"_"+(n++),nom,det,groupe,cle,statut:"todo",dateDebut:planFmt(debut),dateFin:planFmt(fn),dureeMin:minutes,continu:!!continu,
+      assigneEmpId:"",assigneEmp:"",assigneAtelier:""},extra||{}));
+  };
+  // 1) Validation de la commande (commune)
+  { const gp="Commande (toutes les pièces)", fin1=planAddWork(libre,60);
+    push("valid","Validation de la commande","Confirmer avec le client : visuel/maquette, tailles, couleurs, quantités, délai ; vérifier l'acompte reçu.",gp,libre,fin1,60,false);
+    fin.valid=fin1; libre=fin1;
+    // 2) Recherche tissu & matières premières : 24 h d'attente continue
+    const dA=fin.valid, fA=new Date(dA.getTime()+PLAN_ACHAT_MIN*60000);
+    push("achat","Recherche du tissu et des matières premières (24 h)","Repérer chez les fournisseurs / en stock : tissu, fil, étiquettes, films et encres DTF, emballages ; comparer les prix, commander. Délai fixe : 24 h.",gp,dA,fA,PLAN_ACHAT_MIN,true);
+    fin.achat=fA;
+  }
+  // 3) Préparations (pendant l'attente des matières)
+  lignes.forEach((l,i)=>{
+    const g=planClasse(l.nom), gab=PLAN_GABARITS[g], gp=l.qty+"× "+l.nom;
+    gab.filter(s=>s[6]).forEach(s=>{
+      const deps=s[5].map(k=>k[0]==="@"?fin[k.slice(1)]:fin[k+"#"+i]).filter(Boolean);
+      let st=new Date(Math.max(libre.getTime(),...deps.map(x=>x.getTime()))); st=planNextWork(st);
+      const mins=s[3]+s[4]*l.qty, en=planAddWork(st,mins);
+      push(s[0],s[1],s[2],gp,st,en,mins,false,{ligne:i}); fin[s[0]+"#"+i]=en; libre=en;
+    });
+  });
+  // 4) Réception & contrôle des matières
+  { const gp="Commande (toutes les pièces)";
+    let st=new Date(Math.max(libre.getTime(),fin.achat.getTime())); st=planNextWork(st); const en=planAddWork(st,120);
+    push("recep","Réception et contrôle des matières","Vérifier métrage, couleur, grammage et défauts du tissu ; contrôler fils, étiquettes, films, emballages ; ranger.",gp,st,en,120,false);
+    fin.recep=en; libre=en; }
+  // 5) Production article par article (une équipe : les articles se suivent)
+  lignes.forEach((l,i)=>{
+    const g=planClasse(l.nom), gab=PLAN_GABARITS[g], gp=l.qty+"× "+l.nom;
+    gab.filter(s=>!s[6]).forEach(s=>{
+      const deps=s[5].map(k=>k[0]==="@"?fin[k.slice(1)]:fin[k+"#"+i]).filter(Boolean);
+      let st=new Date(Math.max(libre.getTime(),...deps.map(x=>x.getTime()))); st=planNextWork(st);
+      const mins=s[3]+s[4]*l.qty, en=planAddWork(st,mins);
+      push(s[0],s[1],s[2],gp,st,en,mins,false,{ligne:i}); fin[s[0]+"#"+i]=en; libre=en;
+    });
+  });
+  const ord=etapes.slice().sort((a,b)=>a.dateDebut.localeCompare(b.dateDebut));
+  const sortie=etapes.reduce((m,e)=>e.dateFin>m?e.dateFin:m,"");
+  return {dateEntree:ord[0].dateDebut, dateSortie:sortie, etapes:ord};
+}
+// Replanifie ce qui reste à faire (étapes non terminées) à partir de maintenant, dans l'ordre actuel.
+function planReplanifier(etapes, nowDate){
+  const now=nowDate||new Date(); let libre=planNextWork(now); let derniereAchat=null, finValid=null;
+  const fait=etapes.filter(e=>e.statut==="done");
+  fait.forEach(e=>{ const d=e.dateFin?new Date(e.dateFin):null; if(d&&!isNaN(d)&&d>libre && !e.continu) libre=planNextWork(d); });
+  const vd=etapes.find(e=>e.cle==="valid"&&e.statut==="done"&&e.dateFin); if(vd) finValid=new Date(vd.dateFin);
+  etapes.forEach(e=>{
+    if(e.statut==="done") return;
+    const mins=e.dureeMin||60;
+    if(e.continu){ const st=e.statut==="en_cours"&&e.dateDebut?new Date(e.dateDebut):new Date(Math.max(libre.getTime(),now.getTime(),finValid?finValid.getTime():0));
+      e.dateDebut=planFmt(st); e.dateFin=planFmt(new Date(st.getTime()+mins*60000)); derniereAchat=new Date(e.dateFin); return; }
+    let st=e.statut==="en_cours"&&e.dateDebut?new Date(e.dateDebut):libre;
+    if(e.cle==="recep"&&derniereAchat&&derniereAchat>st) st=derniereAchat;
+    st=planNextWork(st); const en=planAddWork(st,mins);
+    e.dateDebut=planFmt(st); e.dateFin=planFmt(en); libre=en; if(e.cle==="valid") finValid=en;
+  });
+  return etapes;
+}
+// PLAN-CORE>>
 const CLOS = ["delivered","soldee","cancelled"];
+function buildPlan(c){ return planBuild(c); }
 function ensurePlan(c,force){
   if(!c || CLOS.includes(c.statut)) return false;
   if(!c.production) c.production={};
   if(!force && (c.production.etapes||[]).length) return false;
-  const p=buildPlan(c);
+  const p=planBuild(c);
+  if(c.statut!=="new"){ const v=p.etapes.find(e=>e.cle==="valid"); if(v) v.statut="done"; }   // commande déjà confirmée : la validation est faite
   c.production.dateEntree=p.dateEntree; c.production.dateSortie=p.dateSortie; c.production.etapes=p.etapes; c.production.auto=true;
   return true;
 }
 const _saveCommande = window.saveCommande;
 window.saveCommande = function(){
   const editId=$("cmd-edit-id").value, n0=DB.commandes.length;
-  const old=editId?DB.commandes.find(c=>c.id===editId):null, oldDL=old?old.dateLivraison:null;
+  const old=editId?DB.commandes.find(c=>c.id===editId):null, oldDL=old?old.dateLivraison:null, oldSig=old?JSON.stringify(planLignes(old)):"";
   _saveCommande();
   let c=null;
   if(!editId){ if(DB.commandes.length>n0) c=DB.commandes[DB.commandes.length-1]; }
@@ -642,8 +777,8 @@ window.saveCommande = function(){
   if(!c) return;
   let changed=false;
   if(!(c.production&&(c.production.etapes||[]).length)) changed=ensurePlan(c,false);
-  else if(editId && c.production.auto && c.dateLivraison!==oldDL && c.production.etapes.every(e=>e.statut==="todo")) changed=ensurePlan(c,true);
-  if(changed){ save(); toast("📅 Planning de production par défaut créé (modifiable dans Planning)"); }
+  else if(editId && c.production.auto && (c.dateLivraison!==oldDL || JSON.stringify(planLignes(c))!==oldSig) && c.production.etapes.every(e=>e.statut==="todo"||e.cle==="valid")) changed=ensurePlan(c,true);
+  if(changed){ save(); toast("📅 Plan de production détaillé créé (étape par étape, dans Planning)"); }
 };
 const _saveProdEtapes = window.saveProdEtapes;
 window.saveProdEtapes = function(){
@@ -652,41 +787,117 @@ window.saveProdEtapes = function(){
 };
 window.prodPlanDefaut = function(){
   const c=DB.commandes.find(x=>x.id===_prodCmdId); if(!c) return;
-  if(_prodEtapes.some(e=>(e.nom||"").trim()) && !confirm("Remplacer les étapes actuelles par le planning par défaut ?")) return;
-  const p=buildPlan(c); _prodEtapes=p.etapes;
+  if(_prodEtapes.some(e=>(e.nom||"").trim()) && !confirm("Remplacer les étapes actuelles par le plan détaillé généré automatiquement pour cette commande ?\n(Les étapes déjà cochées « fait » seront perdues.)")) return;
+  const p=planBuild(c); _prodEtapes=p.etapes;
   $("prod-date-entree").value=p.dateEntree; $("prod-date-sortie").value=p.dateSortie;
   renderProdEtapes();
 };
-window.prodModeleEtapes = function(){
-  const cur=prodTemplate().map(t=>t.nom).join(", ");
-  const r=prompt("Étapes du planning par défaut, dans l'ordre, séparées par des virgules :", cur);
-  if(r===null) return;
-  const noms=r.split(",").map(s=>s.trim()).filter(Boolean);
-  if(!noms.length){ alert("Indiquez au moins une étape."); return; }
-  const same = noms.join(",")===PT_DEF.map(t=>t.nom).join(",");
-  DB.prodTemplate = same ? null : noms.map(n=>({nom:n,w:1}));
-  save(); toast("Modèle d'étapes enregistré ✓");
+window.prodReplanifier = function(){
+  planReplanifier(_prodEtapes);
+  const ds=_prodEtapes.map(e=>e.dateFin).filter(Boolean).sort(); if(ds.length) $("prod-date-sortie").value=ds[ds.length-1];
+  renderProdEtapes(); toast("↻ Dates de la suite recalculées à partir de maintenant");
 };
 (function(){
   const b=document.querySelector('#modal-production button[onclick="addProdEtape()"]'); if(!b) return;
   const w=document.createElement("span"); w.style.cssText="display:inline-flex;gap:5px";
-  w.innerHTML='<button class="btn-sm" onclick="prodPlanDefaut()" style="padding:2px 10px;font-size:10px" title="Remplit les étapes et les dates automatiquement">⚙ Planning par défaut</button><button class="btn-sm" onclick="prodModeleEtapes()" style="padding:2px 8px;font-size:10px" title="Changer la liste des étapes par défaut">✎ Modèle</button>';
+  w.innerHTML='<button class="btn-sm" onclick="prodPlanDefaut()" style="padding:2px 10px;font-size:10px" title="Reconstruit toutes les étapes de cette commande, article par article">⚙ Régénérer le plan</button><button class="btn-sm" onclick="prodReplanifier()" style="padding:2px 8px;font-size:10px" title="Recalcule les dates des étapes restantes à partir de maintenant">↻ Replanifier la suite</button>';
   b.parentNode.insertBefore(w,b); b.parentNode.style.flexWrap="wrap"; b.parentNode.style.gap="6px";
 })();
 function sansPlan(){ return (DB.commandes||[]).filter(c=>!CLOS.includes(c.statut) && !(c.production&&(c.production.etapes||[]).length)); }
 window.genererPlansManquants = function(){
   const l=sansPlan(); if(!l.length) return;
-  if(!confirm("Créer le planning par défaut pour "+l.length+" commande(s) active(s) sans planning ?\n(Vous pourrez ensuite modifier chaque planning à la main.)")) return;
-  l.forEach(c=>ensurePlan(c,false)); save(); toast("📅 "+l.length+" planning(s) créé(s) ✓");
+  if(!confirm("Créer le plan de production détaillé pour "+l.length+" commande(s) active(s) sans plan ?\n(Vous pourrez ensuite modifier chaque plan à la main.)")) return;
+  l.forEach(c=>ensurePlan(c,false)); save(); toast("📅 "+l.length+" plan(s) créé(s) ✓");
 };
+
+/* ── Vue « Par commande » : chaque étape de chaque article, claire et cochable ── */
+let _plMode = lsGet("mvg_pl_mode","cmd"); const _plOpen = {};
+window.plTog = function(id,o){ _plOpen[id]=o; };
+window.plSetMode = function(m){ _plMode=m; lsSet("mvg_pl_mode",m); renderPlanning(); };
+function plD(s){ if(!s) return "—"; const d=new Date(s); if(isNaN(d)) return "—"; const p=n=>String(n).padStart(2,"0"); const j=["dim","lun","mar","mer","jeu","ven","sam"][d.getDay()]; return j+" "+p(d.getDate())+"/"+p(d.getMonth()+1)+" "+p(d.getHours())+":"+p(d.getMinutes()); }
+function plDur(e){ const m=e.dureeMin||0; if(!m) return ""; if(e.continu) return Math.round(m/60)+" h d'attente"; if(m<60) return m+" min"; const h=Math.floor(m/60), r=Math.round(m%60); return h+" h"+(r?(" "+String(r).padStart(2,"0")):""); }
+window.plStep = function(cmdId, stepId){
+  const c=DB.commandes.find(x=>x.id===cmdId); if(!c||!c.production) return;
+  const e=(c.production.etapes||[]).find(x=>x.id===stepId); if(!e) return;
+  const cyc={todo:"en_cours",en_cours:"done",done:"todo"};
+  e.statut=cyc[e.statut]||"todo";
+  const now=fl(new Date());
+  if(e.statut==="en_cours"){ e.dateDebut=now; }
+  if(e.statut==="done"){ if(!e.dateDebut) e.dateDebut=now; e.dateFin=now; }
+  if(e.statut==="todo" && e.dureeMin){ /* retour à faire : les dates restent, à replanifier si besoin */ }
+  if(c.production.auto!==false){ planReplanifier(c.production.etapes); }       // la suite se recale sur la réalité
+  const ds=c.production.etapes.map(x=>x.dateFin).filter(Boolean).sort(); if(ds.length) c.production.dateSortie=ds[ds.length-1];
+  save();
+};
+window.plReplanCmd = function(cmdId){
+  const c=DB.commandes.find(x=>x.id===cmdId); if(!c||!c.production) return;
+  planReplanifier(c.production.etapes);
+  const ds=c.production.etapes.map(x=>x.dateFin).filter(Boolean).sort(); if(ds.length) c.production.dateSortie=ds[ds.length-1];
+  save(); toast("↻ Dates de la suite recalculées");
+};
+window.plCreerPlan = function(cmdId){ const c=DB.commandes.find(x=>x.id===cmdId); if(!c) return; if(ensurePlan(c,false)){ save(); toast("📅 Plan créé ✓"); } };
+function plCard(c){
+  const col=getCmdColor(c.id), et=(c.production&&c.production.etapes)||[], nowS=fl(new Date());
+  const done=et.filter(e=>e.statut==="done").length, pct=et.length?Math.round(done/et.length*100):0;
+  const cur=et.find(e=>e.statut==="en_cours")||et.find(e=>e.statut==="todo");
+  const sortie=et.reduce((m,e)=>(e.dateFin||"")>m?e.dateFin:m,"");
+  const liv=c.dateLivraison||"";
+  const retard=liv && sortie && sortie.slice(0,10)>liv;
+  const st=(CMD_STATUS[c.statut]||{}).label||c.statut;
+  const ouvert=_plOpen[c.id]!==undefined?_plOpen[c.id]:(c.statut==="production"||c.statut==="confirmed"||c.statut==="new");
+  let h='<details class="pl-card" style="--cc:'+col.bg+'" ontoggle="plTog(\''+esc(c.id)+'\',this.open)"'+(ouvert?' open':'')+'><summary class="pl-sum">'+
+    '<span class="pl-id" style="background:'+col.bg+'">#'+esc(c.id)+'</span>'+
+    '<span class="pl-cl"><b>'+esc(c.client)+'</b><small>'+esc(st)+' · '+esc((c.articles||"").slice(0,70))+'</small></span>'+
+    '<span class="pl-prog"><span class="pl-bar"><i style="width:'+pct+'%"></i></span><small>'+done+'/'+et.length+' étapes · '+pct+'%</small></span>'+
+    '<span class="pl-dates"><small>Sortie prévue</small><b style="color:'+(retard?'var(--rd2)':'var(--gr3)')+'">'+esc(sortie?plD(sortie):"—")+'</b>'+
+    (liv?'<small>Livraison '+esc(liv.split("-").reverse().join("/"))+(retard?' · ⚠ trop tard':' · ✓')+'</small>':'<small>Pas de date de livraison</small>')+'</span></summary>';
+  if(!et.length){
+    h+='<div class="pl-body"><div class="alert warn" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1">Aucun plan de production pour cette commande.</span><button class="btn-sm gold" onclick="plCreerPlan(\''+esc(c.id)+'\')">⚙ Créer le plan détaillé</button></div></div></details>';
+    return h;
+  }
+  h+='<div class="pl-body">';
+  if(cur) h+='<div class="pl-now">▶ <b>'+(cur.statut==="en_cours"?"En cours":"Prochaine étape")+' :</b> '+esc(cur.nom)+' <span>('+esc(cur.groupe||"")+') · '+esc(plD(cur.dateDebut))+' → '+esc(plD(cur.dateFin))+'</span></div>';
+  if(retard) h+='<div class="alert warn" style="margin:6px 0">⚠ Au rythme prévu, la production sort le <b>'+esc(plD(sortie))+'</b>, après la date de livraison ('+esc(liv.split("-").reverse().join("/"))+'). Avancez la date de démarrage, ajoutez du renfort ou négociez la date.</div>';
+  let g=null;
+  et.forEach(e=>{
+    if(e.groupe!==g){ g=e.groupe; h+='<div class="pl-grp">'+esc(g||"Étapes")+'</div>'; }
+    const late=e.statut!=="done" && e.dateFin && e.dateFin<nowS;
+    const ic=e.statut==="done"?"✓":e.statut==="en_cours"?"▶":"○";
+    h+='<div class="pl-st pl-'+esc(e.statut||"todo")+(late?' pl-late':'')+'">'+
+      '<button class="pl-chk" onclick="plStep(\''+esc(c.id)+'\',\''+esc(e.id)+'\')" title="Clic : à faire → en cours → fait">'+ic+'</button>'+
+      '<div class="pl-tx"><b>'+esc(e.nom)+'</b>'+(e.det?'<small>'+esc(e.det)+'</small>':'')+
+        '<small class="pl-meta">'+esc(plD(e.dateDebut))+' → '+esc(plD(e.dateFin))+(plDur(e)?' · ⏱ '+esc(plDur(e)):'')+((e.assigneEmp||e.assigneAtelier)?' · 👤 '+esc(e.assigneEmp||e.assigneAtelier):'')+(late?' · <span style="color:var(--rd2)">en retard</span>':'')+'</small></div></div>';
+  });
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn-sm gold" onclick="openModalProduction(\''+esc(c.id)+'\')">✎ Modifier les étapes / dates / personnes</button><button class="btn-sm" onclick="plReplanCmd(\''+esc(c.id)+'\')">↻ Replanifier la suite</button></div></div></details>';
+  return h;
+}
+const _plCss=document.createElement("style");
+_plCss.textContent=".pl-bar2{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0 10px}.pl-card{background:var(--s2);border:1px solid var(--br);border-left:4px solid var(--cc);border-radius:var(--r8);margin-bottom:10px}.pl-sum{list-style:none;cursor:pointer;display:grid;grid-template-columns:auto 1.4fr 1fr 1fr;gap:12px;align-items:center;padding:10px 12px}.pl-sum::-webkit-details-marker{display:none}.pl-id{color:#fff;font-family:var(--mono);font-size:11px;font-weight:700;padding:3px 8px;border-radius:6px}.pl-cl{display:flex;flex-direction:column;min-width:0}.pl-cl b{font-size:13px}.pl-cl small,.pl-prog small,.pl-dates small{font-size:10px;color:var(--tx3)}.pl-prog{display:flex;flex-direction:column;gap:3px}.pl-bar{height:6px;background:var(--s3);border-radius:4px;overflow:hidden;display:block}.pl-bar i{display:block;height:100%;background:var(--gr3)}.pl-dates{display:flex;flex-direction:column;text-align:right}.pl-body{padding:4px 12px 12px;border-top:1px solid var(--br)}.pl-now{background:var(--s3);border-radius:var(--r8);padding:7px 10px;margin:8px 0;font-size:12px}.pl-now span{color:var(--tx3);font-size:11px}.pl-grp{font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--gd2);margin:12px 0 4px;padding-bottom:3px;border-bottom:1px solid var(--br)}.pl-st{display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-bottom:.5px solid var(--br)}.pl-chk{flex:0 0 28px;height:28px;border-radius:50%;border:1px solid var(--br);background:var(--s3);color:var(--tx3);cursor:pointer;font-size:13px}.pl-en_cours .pl-chk{border-color:var(--am2);color:var(--am2)}.pl-done .pl-chk{background:var(--gr3);border-color:var(--gr3);color:#000}.pl-tx{display:flex;flex-direction:column;gap:2px;min-width:0}.pl-tx b{font-size:12px}.pl-tx small{font-size:11px;color:var(--tx2);line-height:1.45}.pl-tx .pl-meta{font-family:var(--mono);font-size:10px;color:var(--tx3)}.pl-done .pl-tx b{text-decoration:line-through;color:var(--tx3)}.pl-late .pl-tx b{color:var(--rd2)}@media(max-width:768px){.pl-sum{grid-template-columns:auto 1fr}.pl-prog,.pl-dates{grid-column:1/-1;text-align:left}}";
+document.head.appendChild(_plCss);
+function plRenderCmd(){
+  let box=$("pl-vue-cmd");
+  const k=$("planning-kpis"); if(!k) return;
+  if(!box){ box=document.createElement("div"); box.id="pl-vue-cmd"; k.parentNode.insertBefore(box,k.nextSibling); }
+  const cal=$("planning-cal-wrap"), calBlock=cal?cal.parentNode:null, leg=$("planning-legende");
+  const bar='<div class="pl-bar2"><button class="btn-sm'+(_plMode==="cmd"?" gold":"")+'" onclick="plSetMode(\'cmd\')">📋 Par commande (étapes détaillées)</button><button class="btn-sm'+(_plMode==="cal"?" gold":"")+'" onclick="plSetMode(\'cal\')">🗓 Calendrier</button></div>';
+  if(calBlock) calBlock.style.display=_plMode==="cal"?"":"none";
+  if(leg) leg.style.display=_plMode==="cal"?"":"none";
+  if(_plMode!=="cmd"){ box.innerHTML=bar; return; }
+  const cmds=(DB.commandes||[]).filter(c=>!CLOS.includes(c.statut)).sort((a,b)=>{
+    const sa=(a.production&&a.production.dateSortie)||"9999", sb=(b.production&&b.production.dateSortie)||"9999"; return sa.localeCompare(sb); });
+  // À faire maintenant
+  const nowS=fl(new Date()), todo=[];
+  cmds.forEach(c=>((c.production&&c.production.etapes)||[]).forEach(e=>{ if(e.statut==="en_cours"||(e.statut==="todo"&&e.dateDebut&&e.dateDebut<=nowS)) todo.push({c,e}); }));
+  const strip=todo.length?'<div class="pl-now" style="margin-bottom:10px"><b>🔔 À faire maintenant</b><br>'+todo.slice(0,8).map(x=>'<span style="color:var(--tx)">#'+esc(x.c.id)+' '+esc(x.c.client)+'</span> — '+esc(x.e.nom)+' <span>('+esc(x.e.statut==="en_cours"?"en cours":"à démarrer")+')</span>').join("<br>")+(todo.length>8?'<br><span>… et '+(todo.length-8)+' autre(s)</span>':'')+'</div>':'';
+  box.innerHTML=bar+strip+(cmds.length?cmds.map(plCard).join(""):'<div style="color:var(--tx3);padding:20px;text-align:center">Aucune commande active. Créez une commande : son plan de production détaillé se construit automatiquement.</div>');
+}
 const _renderPlanning = window.renderPlanning;
 window.renderPlanning = function(){
   _renderPlanning();
-  let b=$("planning-opt-banner");
-  if(!b){ const k=$("planning-kpis"); if(!k) return; b=document.createElement("div"); b.id="planning-opt-banner"; k.parentNode.insertBefore(b,k); }
-  const l=sansPlan();
-  b.innerHTML = l.length ? '<div class="alert warn" style="margin-bottom:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:200px"><strong>📅 '+l.length+" commande(s) active(s) sans planning de production</strong>"+esc(l.map(c=>"#"+c.id+" "+c.client).slice(0,5).join(" · "))+'</div><button class="btn-sm gold" onclick="genererPlansManquants()">⚙ Générer le planning par défaut</button></div>' : "";
+  const old=$("planning-opt-banner"); if(old) old.innerHTML="";
+  try{ plRenderCmd(); }catch(e){ console.error(e); }
 };
+if(typeof RENDERS!=="undefined") RENDERS.planning = window.renderPlanning;   // la navigation et refreshAll() utilisent cette table
 
 /* ═══════════ 4. RÉPERTOIRE DE CONTACTS ═══════════ */
 const RP_DEST = {
