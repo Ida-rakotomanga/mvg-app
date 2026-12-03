@@ -543,6 +543,7 @@ tr:hover td{background:var(--s3);color:var(--tx)}
     <div class="sb-brand"><span id="sb-brand-t" class="bn">MVG</span></div>
     <div class="sb-tagline" id="sb-tagline">Mbala Vita Gasy · v5</div>
     <div class="sb-date" id="sb-date"></div>
+<button class="btn-sm" onclick="openRechercheGlobale()" style="margin-top:8px;width:100%;text-align:left" title="Ctrl+K">&#128269; Rechercher partout</button>
   </div>
   <div class="sb-score">
     <div class="sb-score-label">Score de progression</div>
@@ -1503,6 +1504,7 @@ tr:hover td{background:var(--s3);color:var(--tx)}
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn-sm gold" onclick="addPrixProduit()">+ Nouveau produit</button>
+<button class="btn-sm" onclick="harmoniserNoms()" title="Uniformise T-shirt / Hoodie dans les produits, le stock, les commandes et les ventes">✨ Harmoniser les noms</button>
       <button class="btn-sm" onclick="exportPrixCSV()">&#8595; Export CSV</button>
       <button class="btn-sm" onclick="exportPrixJSON()">&#8595; Export JSON</button>
       <label class="btn-sm" style="cursor:pointer">&#8593; Import JSON<input type="file" accept=".json" style="display:none" onchange="importPrixJSON(event)"></label>
@@ -2954,7 +2956,7 @@ tr:hover td{background:var(--s3);color:var(--tx)}
   <!-- Infos produit -->
   <div style="font-family:var(--mono);font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--gd);margin-bottom:8px;padding-bottom:4px;border-bottom:1px solid var(--gdm)">Informations produit</div>
   <div class="form-grid">
-    <div class="fg full"><label class="lbl">Nom du produit</label><input type="text" class="inp" id="pm-nom" placeholder="Ex: T-shirt oversize, Hoodie, Casquette..."></div>
+    <div class="fg full"><label class="lbl">Nom du produit</label><input type="text" class="inp" id="pm-nom" placeholder="Ex: T-shirt oversize, Hoodie, Casquette..." oninput="pmNomInput()"><div id="pm-suggest"></div></div>
     <div class="fg"><label class="lbl">Grammage</label><input type="text" class="inp" id="pm-grammage" placeholder="Ex: 200g, NA..."></div>
     <div class="fg"><label class="lbl">Nombre de pièces<span style="font-family:var(--mono);font-size:9px;color:var(--tx3);display:block">Pour coût unitaire</span></label>
       <input type="number" class="inp" id="pm-quantite" placeholder="1" min="1" value="1" oninput="calcPrixLive()">
@@ -3338,7 +3340,161 @@ if(!DB.renforts) DB.renforts=[];
 if(!DB.ateliersPartenaires) DB.ateliersPartenaires=[];
 if(DB.capital===undefined) DB.capital=0;
 
-function save(){ DB._mod=Date.now(); localStorage.setItem(KEY,JSON.stringify(DB)); refreshAll(); if(window.MVGSync) MVGSync.changed(); }
+// Annule le versement automatique créé par « mise en Soldée » (retour arrière d'une commande soldée).
+// Retourne le montant retiré ; recalcule l'acompte d'après les versements restants.
+function retirerSoldeAuto(c){
+  if(!c || !c.versements) return 0;
+  const gardes = c.versements.filter(v=>v.type!=="solde_auto_soldee");
+  const retire = c.versements.filter(v=>v.type==="solde_auto_soldee").reduce((s,v)=>s+(v.montant||0),0);
+  if(gardes.length===c.versements.length) return 0;
+  c.versements = gardes;
+  c.acompte = gardes.reduce((s,v)=>s+(v.montant||0),0);
+  return retire;
+}
+// Réparation au démarrage : une commande qui n'est plus soldée/livrée ne doit pas garder un « solde automatique »
+(function(){
+  let n=0;
+  DB.commandes.forEach(c=>{ if(c.statut!=="soldee" && c.statut!=="delivered" && (c.versements||[]).some(v=>v.type==="solde_auto_soldee")){ retirerSoldeAuto(c); n++; } });
+  if(n){ DB._mod=Date.now(); try{ localStorage.setItem(KEY,JSON.stringify(DB)); }catch(e){} window._soldesRepares=n; }
+})();
+// Harmonisation automatique des noms déjà saisis (T-shirt, Hoodie, Sweat-shirt, Bandoulière) — au démarrage
+(function(){ let n=0; try{ n=_autoNoms(); }catch(e){} if(n){ DB._mod=Date.now(); try{ localStorage.setItem(KEY,JSON.stringify(DB)); }catch(e){} setTimeout(()=>{ try{ showToast('✓ '+n+' nom(s) de produit harmonisé(s)',5000); }catch(e){} },2000); } })();
+
+// ═══════════════ RECHERCHE INTELLIGENTE ═══════════════
+// Insensible aux accents/majuscules, accepte un début de mot (« uni » → UNICEF), plusieurs mots (tous requis),
+// « tshirt » = « t-shirt », et tolère une faute de frappe (1 lettre) à partir de 4 lettres.
+function _sn(s){ return String(s==null?"":s).normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase(); }
+function _lev1(a,b){
+  if(a===b) return true; if(Math.abs(a.length-b.length)>1) return false;
+  let i=0; while(i<a.length&&i<b.length&&a[i]===b[i]) i++;
+  if(a.length===b.length) return a.slice(i+1)===b.slice(i+1) || (a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2));
+  return a.length>b.length ? a.slice(i+1)===b.slice(i) : b.slice(i+1)===a.slice(i);
+}
+function smartMatch(hay,q){
+  const tokens=_sn(q).split(/[^a-z0-9#]+/).filter(Boolean);
+  if(!tokens.length) return true;
+  const h=_sn(hay), hc=h.replace(/[^a-z0-9]/g,""), words=h.split(/[^a-z0-9]+/).filter(Boolean);
+  return tokens.every(t=>{
+    const tc=t.replace(/#/g,""); if(!tc) return true;
+    if(h.includes(t)||hc.includes(tc)) return true;
+    return tc.length>=4 && words.some(w=>_lev1(w.slice(0,tc.length),tc)||_lev1(w,tc));
+  });
+}
+
+// Recherche globale (bouton 🔍 de la barre latérale ou Ctrl+K)
+function _rgGoPage(page){ nav(page, document.querySelector("[onclick*=\"nav('"+page+"'\"]")); }
+function _rgSetSearch(inputId, val, fn){ const el=document.getElementById(inputId); if(el){ el.value=val; } try{ fn&&fn(); }catch(e){} }
+function _rgSources(){
+  const S=[];
+  DB.commandes.forEach(c=>S.push({g:"Commandes",ico:"📦",t:"#"+c.id+" · "+(c.client||"Client"),s:c.articles||"",h:"#"+c.id+" "+c.id+" "+(c.client||"")+" "+(c.articles||"")+" "+(c.phone||""),go:()=>{_rgGoPage("commandes");setTimeout(()=>editCommande(c.id),300);}}));
+  (DB.clients||[]).forEach(c=>S.push({g:"Clients",ico:"👤",t:c.nom||"Client",s:c.telephone||"",h:(c.nom||"")+" "+(c.telephone||"")+" "+(c.notes||""),go:()=>{_rgGoPage("clients");_rgSetSearch("clients-search",c.nom||"",()=>renderClients());}}));
+  ((DB.stock&&DB.stock.items)||[]).forEach(i=>S.push({g:"Stock",ico:"📋",t:i.nom||"Article",s:[i.couleur,i.taille,i.ref].filter(Boolean).join(" · "),h:(i.nom||"")+" "+(i.ref||"")+" "+(i.categorie||"")+" "+(i.couleur||"")+" "+(i.taille||""),go:()=>{_rgGoPage("stock");_rgSetSearch("stock-search",i.nom||"",()=>renderStock());}}));
+  (DB.prix||[]).forEach(p=>S.push({g:"Produits (Prix & Marges)",ico:"💰",t:p.nom||"Produit",s:"",h:p.nom||"",go:()=>{_rgGoPage("prix");setTimeout(()=>editPrixProduit(p.id),300);}}));
+  (DB.ventesDirectes||[]).forEach(v=>S.push({g:"Ventes directes",ico:"🛍",t:v.article||"Vente",s:(v.date||"")+" "+(v.client||v.clientNom||""),h:(v.article||"")+" "+(v.client||v.clientNom||"")+" "+(v.canal||""),go:()=>{_rgGoPage("ventes");}}));
+  (DB.fournisseurs||[]).forEach(f=>S.push({g:"Fournisseurs",ico:"🚚",t:f.nom||"Fournisseur",s:f.telephone||"",h:(f.nom||"")+" "+(f.telephone||"")+" "+(f.contact||""),go:()=>{_rgGoPage("fournisseurs");_rgSetSearch("fournisseurs-search",f.nom||"",()=>renderFournisseurs());}}));
+  (DB.matieresPremieres||[]).forEach(m=>S.push({g:"Matières premières",ico:"🧵",t:m.nom||"Matière",s:"",h:m.nom||"",go:()=>{_rgGoPage("matieres");_rgSetSearch("matieres-search",m.nom||"",()=>renderMatieres());}}));
+  return S;
+}
+let _rgRes=[];
+function rgRender(){
+  const q=(document.getElementById("rg-q")||{}).value||"", box=document.getElementById("rg-res"); if(!box) return;
+  if(!q.trim()){ box.innerHTML='<div class="rg-empty">Tapez un début de mot : client, commande, article, produit…</div>'; _rgRes=[]; return; }
+  const hits=_rgSources().filter(s=>smartMatch(s.h,q)); _rgRes=[]; let html="";
+  const groups={}; hits.forEach(h=>(groups[h.g]=groups[h.g]||[]).push(h));
+  Object.keys(groups).forEach(g=>{
+    const arr=groups[g]; html+=`<div class="rg-g">${_rlEsc(g)} <small>(${arr.length})</small></div>`;
+    arr.slice(0,6).forEach(h=>{ _rgRes.push(h); html+=`<div class="rg-it" onclick="rgPick(${_rgRes.length-1})"><span>${h.ico}</span><div><b>${_rlEsc(h.t)}</b><small>${_rlEsc(h.s)}</small></div></div>`; });
+    if(arr.length>6) html+=`<div class="rg-more">+ ${arr.length-6} autre(s) — affinez la recherche</div>`;
+  });
+  box.innerHTML = html || '<div class="rg-empty">Aucun résultat</div>';
+}
+function rgPick(i){ const h=_rgRes[i]; if(!h) return; closeRechercheGlobale(); h.go(); }
+function closeRechercheGlobale(){ const o=document.getElementById("rg-ov"); if(o) o.style.display="none"; }
+function openRechercheGlobale(){
+  let o=document.getElementById("rg-ov");
+  if(!o){
+    const st=document.createElement("style");
+    st.textContent=".rg-ov{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;justify-content:center;align-items:flex-start;padding:8vh 12px}.rg-box{background:var(--s2);border:1px solid var(--gdm);border-radius:var(--r12);width:560px;max-width:100%;max-height:80vh;display:flex;flex-direction:column;overflow:hidden}.rg-box input{background:var(--s3);border:0;border-bottom:1px solid var(--br);padding:14px 16px;font-size:15px;color:var(--tx);outline:none;font-family:var(--font)}.rg-res{overflow:auto;padding:6px}.rg-g{font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--gd);padding:8px 8px 4px}.rg-g small{color:var(--tx3)}.rg-it{display:flex;gap:10px;align-items:center;padding:7px 8px;border-radius:var(--r8);cursor:pointer;font-size:13px;color:var(--tx)}.rg-it:hover{background:var(--s3)}.rg-it small{display:block;color:var(--tx3);font-size:11px}.rg-empty,.rg-more{padding:14px;color:var(--tx3);font-size:12px}";
+    document.head.appendChild(st);
+    o=document.createElement("div"); o.id="rg-ov"; o.className="rg-ov";
+    o.innerHTML='<div class="rg-box"><input id="rg-q" type="search" autocomplete="off" placeholder="🔍 Rechercher partout (ex : « uni » → Bandoulière UNICEF noir)" oninput="rgRender()"><div class="rg-res" id="rg-res"></div></div>';
+    o.addEventListener("click",e=>{ if(e.target===o) closeRechercheGlobale(); });
+    o.addEventListener("keydown",e=>{ if(e.key==="Escape") closeRechercheGlobale(); if(e.key==="Enter"&&_rgRes.length) rgPick(0); });
+    document.body.appendChild(o);
+  }
+  o.style.display="flex"; const q=document.getElementById("rg-q"); q.value=""; rgRender(); setTimeout(()=>q.focus(),30);
+}
+document.addEventListener("keydown",e=>{ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){ e.preventDefault(); openRechercheGlobale(); } });
+
+// ═══════════════ ORTHOGRAPHE HOMOGÈNE DES PRODUITS ═══════════════
+function normNomProduit(s){
+  if(typeof s!=="string"||!s) return s;
+  return s.replace(/\b(?:tee[\s-]?shirt|t[\s-]?shirt|tshirt)(s?)\b/gi,(m,pl)=>"T-shirt"+pl.toLowerCase())
+          .replace(/\bhood(?:ie|y)(s?)\b/gi,(m,pl)=>"Hoodie"+pl.toLowerCase())
+          .replace(/\bsweat[\s-]?shirt(s?)\b/gi,(m,pl)=>"Sweat-shirt"+pl.toLowerCase())
+          .replace(/\bbandouli[eè]re(s?)\b/gi,(m,pl)=>{ const b="bandoulière"+pl.toLowerCase(); return m[0]===m[0].toUpperCase()?b[0].toUpperCase()+b.slice(1):b; })
+          .replace(/[ \t]{2,}/g," ").trim();
+}
+// Corrige tous les noms de produits déjà saisis (produits, stock, commandes, ventes). Retourne le nombre de corrections.
+function _autoNoms(){
+  let n=0;
+  const fix=(o,k)=>{ const v=o&&o[k]; if(typeof v!=="string") return; const w=normNomProduit(v); if(w!==v){ o[k]=w; n++; } };
+  (DB.prix||[]).forEach(p=>fix(p,"nom"));
+  ((DB.stock&&DB.stock.items)||[]).forEach(i=>fix(i,"nom"));
+  (DB.commandes||[]).forEach(c=>{ fix(c,"articles"); (c.lignes||[]).forEach(l=>fix(l,"article")); });
+  (DB.ventesDirectes||[]).forEach(v=>fix(v,"article"));
+  return n;
+}
+function harmoniserNoms(){
+  const n=_autoNoms();
+  if(n){ save(); showToast("✓ "+n+" nom(s) corrigé(s) partout"); } else showToast("✓ Tous les noms de produits sont déjà homogènes");
+}
+
+// ═══════════════ PRÉREMPLISSAGE MATÉRIAUX + PRIX (tous les produits) ═══════════════
+// Nouveau produit : on cherche le produit existant le plus proche (même type) et on copie ses matériaux AVEC leurs prix.
+const FAMILLES_PRODUIT=[
+  {re:/t[\s-]?shirt|tee[\s-]?shirt/i,modele:["Tissu principal","Fil à coudre","Étiquette / tag MVG","Impression DTF","Emballage (sachet, boîte...)"]},
+  {re:/hood(?:ie|y)|sweat/i,modele:["Tissu principal","Élastique","Fil à coudre","Étiquette / tag MVG","Impression DTF","Emballage (sachet, boîte...)"]}
+];
+const _NOM_STOP=new Set(["des","les","avec","pour","mvg","vita","gasy","alors","taille","noir","blanc","rouge","bleu","beige","vert","gris","rose","jaune","orange","violet","marron"]);
+function _tokNom(s){
+  return _sn(normNomProduit(String(s||""))).replace(/t-shirt/g,"tshirt").replace(/sweat-shirt/g,"sweatshirt")
+    .split(/[^a-z0-9]+/).filter(t=>t.length>=3&&!_NOM_STOP.has(t));
+}
+function _meilleurProduitSimilaire(nom,excludeId){
+  const t=_tokNom(nom); if(!t.length) return null;
+  let best=null,bs=-1;
+  (DB.prix||[]).forEach(p=>{
+    if(p.id===excludeId||!(p.matieres||[]).length) return;
+    const u=_tokNom(p.nom), shared=t.filter(x=>u.includes(x)).length, memeType=t[0]===u[0];
+    if(!memeType&&shared<2) return;
+    const score=shared+(memeType?1.5:0);
+    if(score>=bs){ bs=score; best=p; }   // à égalité, le plus récent l'emporte
+  });
+  return best;
+}
+let _pmAutoSig="", _pmTimer=null;
+function pmNomInput(){ clearTimeout(_pmTimer); _pmTimer=setTimeout(suggestMatieres,350); }
+function suggestMatieres(){
+  const box=document.getElementById("pm-suggest"); if(!box) return;
+  if(document.getElementById("prix-edit-id").value){ box.innerHTML=""; return; }
+  const nom=(document.getElementById("pm-nom")||{}).value||"";
+  const vide=!_pmLignes.some(l=>l.article||l.pu);
+  const intact=_pmAutoSig && JSON.stringify(_pmLignes)===_pmAutoSig;
+  if(!vide&&!intact) return;   // l'utilisateur a modifié la liste : on n'y touche plus
+  const ref=_meilleurProduitSimilaire(nom,"");
+  let src=null, from=null;
+  if(ref){ src=ref.matieres.map(m=>({...m})); from=ref.nom; }
+  else { const fam=FAMILLES_PRODUIT.find(f=>f.re.test(nom)); if(fam) src=fam.modele.map(a=>({article:a,pu:0,qty:1})); }
+  if(!src){
+    if(intact){ _pmLignes=[]; _pmAutoSig=""; buildMatieresDOM(); calcPrixLive(); }
+    box.innerHTML=""; return;
+  }
+  _pmLignes=src; buildMatieresDOM(); calcPrixLive(); _pmAutoSig=JSON.stringify(_pmLignes);
+  box.innerHTML=`<div class="alert info" style="margin:8px 0"><span style="font-size:14px">✨</span><div><strong>Matériaux et prix préremplis</strong> ${from?"d'après « "+_rlEsc(from)+" » (produit le plus proche)":"(modèle standard — prix à saisir)"}. Vous pouvez tout modifier ci-dessous.</div></div>`;
+}
+
+function save(){ try{ _autoNoms(); }catch(e){} DB._mod=Date.now(); localStorage.setItem(KEY,JSON.stringify(DB)); refreshAll(); if(window.MVGSync) MVGSync.changed(); }
 
 // Total des contributions enveloppes (% marge brute, commandes soldées, accumulé)
 // -> représente l'argent "mis de côté" pour les charges fixes, déduit de la caisse disponible
@@ -4775,6 +4931,8 @@ function onKanbanDrop(e, newStatut){
   const heureStr = now.toTimeString().slice(0,5);
   if(!c.historiqueStatuts) c.historiqueStatuts=[];
   c.historiqueStatuts.push({statut:newStatut, date:dateStr, heure:heureStr});
+  // Retour arrière depuis « Soldée » : on annule le versement automatique (la caisse redevient comme avant)
+  if(ancienStatut==="soldee" && newStatut!=="soldee" && newStatut!=="delivered") retirerSoldeAuto(c);
   if(newStatut==="soldee"){
     const total = c.montant||0;
     const versements = c.versements||[];
@@ -5616,7 +5774,7 @@ function renderCommandes(){
 }
 function renderCmdTable(){
   const search=(document.getElementById("cmd-search")?.value||"").toLowerCase();
-  const filtered=DB.commandes.filter(c=>!search||(c.client+c.articles+c.id).toLowerCase().includes(search));
+  const filtered=DB.commandes.filter(c=>!search||smartMatch(c.client+" "+c.articles+" #"+c.id+" "+(c.phone||""),search));
   document.getElementById("cmd-count").textContent=filtered.length+" commande(s)";
   const total=filtered.reduce((s,c)=>s+(c.montant||0),0);
   document.getElementById("cmd-total-footer").textContent="Total : "+fmt(total);
@@ -5731,7 +5889,7 @@ function saveCommande(){
   const artStr = _cmdLignes.filter(l=>l.article).map(l=>`${l.article} x${l.qty}`).join(", ");
   const statut = document.getElementById("cmd-statut").value;
   // Acompte saisi par l'utilisateur — JAMAIS écrasé automatiquement
-  const acompteSaisi = parseFloat(document.getElementById("cmd-acompte").value)||0;
+  const acompteSaisiBrut = parseFloat(document.getElementById("cmd-acompte").value)||0;
   const selClient = document.getElementById("cmd-client-select");
   const clientId  = selClient?.value||"";
   const ancienneCmd = editId ? DB.commandes.find(c=>c.id===editId) : null;
@@ -5775,7 +5933,14 @@ function saveCommande(){
   const benefTotalCmd = lignesAvecFinance.reduce((s,l)=>s+(l.benefTotal||0),0);
 
   // Historique des versements — conserver l'existant
-  const versements = ancienneCmd?.versements ? [...ancienneCmd.versements] : [];
+  let versements = ancienneCmd?.versements ? [...ancienneCmd.versements] : [];
+  // Retour arrière depuis « Soldée » : retirer le versement automatique (et sa part dans l'acompte affiché)
+  let acompteSaisi = acompteSaisiBrut;
+  if(ancienneCmd && ancienneCmd.statut==="soldee" && statut!=="soldee" && statut!=="delivered"){
+    const retire = versements.filter(v=>v.type==="solde_auto_soldee").reduce((s,v)=>s+(v.montant||0),0);
+    versements = versements.filter(v=>v.type!=="solde_auto_soldee");
+    acompteSaisi = Math.max(0, acompteSaisiBrut - retire);
+  }
   const totalDejaVerse = versements.reduce((s,v)=>s+(v.montant||0),0);
 
   // Si l'acompte saisi a augmenté par rapport à ce qui est tracé dans versements,
@@ -7008,7 +7173,7 @@ function renderClients(){
   if(!DB.clients) DB.clients=[];
   const search = (document.getElementById("clients-search")?.value||"").toLowerCase();
   let filtered = search
-    ? DB.clients.filter(c=>(c.nom||"").toLowerCase().includes(search)||(c.telephone||"").includes(search))
+    ? DB.clients.filter(c=>smartMatch((c.nom||"")+" "+(c.telephone||""),search))
     : DB.clients;
   filtered = sortClientsList(filtered);
   const _ss = document.getElementById("clients-sort"); if(_ss && _ss.value!==_sortGet("clients","az")) _ss.value=_sortGet("clients","az");
@@ -7106,7 +7271,7 @@ function renderFournisseurs(){
   const search = (document.getElementById("fournisseurs-search")?.value||"").toLowerCase();
   let filtered = DB.fournisseurs;
   if(_fournisseurFilter) filtered = filtered.filter(f=>f.domaine===_fournisseurFilter);
-  if(search) filtered = filtered.filter(f=>(f.nom||"").toLowerCase().includes(search)||(f.telephone||"").includes(search)||(f.contact||"").toLowerCase().includes(search));
+  if(search) filtered = filtered.filter(f=>smartMatch((f.nom||"")+" "+(f.telephone||"")+" "+(f.contact||""),search));
 
   const tbody = document.getElementById("fournisseurs-table");
   if(tbody) tbody.innerHTML = filtered.length
@@ -7408,7 +7573,7 @@ function renderMatieres(){
   const search = (document.getElementById("matieres-search")?.value||"").toLowerCase();
   let filtered = DB.matieresPremieres;
   if(_matiereFilter) filtered = filtered.filter(m=>m.categorie===_matiereFilter);
-  if(search) filtered = filtered.filter(m=>(m.nom||"").toLowerCase().includes(search));
+  if(search) filtered = filtered.filter(m=>smartMatch(m.nom||"",search));
 
   // KPIs résumé
   const kpiEl = document.getElementById("matieres-kpis");
@@ -9781,8 +9946,9 @@ function addPrixProduit(){
   const el_q=document.getElementById("pm-quantite");if(el_q)el_q.value="1";
   const mc=document.getElementById("pm-marge-coef");if(mc)mc.value="1.25";
   const pm=document.getElementById("pm-prix-manuel");if(pm)pm.value="";
-  _pmLignes = [];
+  _pmLignes = []; _pmAutoSig = '';
   buildMatieresDOM();
+  suggestMatieres();
   renderEnvInputsPrix({});
   calcDTFModal(); calcSeriModal(); calcBrodModal(); calcFlexModal();
   openModal("modal-prix");
@@ -9830,7 +9996,7 @@ function closePrixModal(){
 }
 
 function savePrixProduit(){
-  const nom=document.getElementById("pm-nom").value.trim();
+  const nom=normNomProduit(document.getElementById("pm-nom").value.trim());
   if(!nom){alert("Donnez un nom au produit.");return;}
   initPrix();
   const editId=document.getElementById("prix-edit-id").value;
@@ -10209,7 +10375,7 @@ function renderStock(){
 
   // Filtre
   let filtered = itemsWithQty.filter(i => {
-    if(search && !(`${i.nom} ${i.ref||""} ${i.categorie||""} ${i.couleur||""} ${i.taille||""}`).toLowerCase().includes(search)) return false;
+    if(search && !smartMatch(`${i.nom} ${i.ref||""} ${i.categorie||""} ${i.couleur||""} ${i.taille||""}`,search)) return false;
     if(stockFilter==="tout") return true;
     if(stockFilter==="critique") return i.status==="critique"||i.status==="rupture";
     if(stockFilter==="faible") return i.status==="faible";
@@ -10314,7 +10480,7 @@ function editStockItem(id){
 }
 
 function saveStockItem(){
-  const nom = document.getElementById("si-nom").value.trim();
+  const nom = normNomProduit(document.getElementById("si-nom").value.trim());
   if(!nom){alert("Donnez un nom au produit.");return;}
   initStock();
   const editId = document.getElementById("si-edit-id").value;
