@@ -1899,6 +1899,10 @@ tr:hover td{background:var(--s3);color:var(--tx)}
     <div class="fg full"><label class="lbl">Mois concerné</label>
       <input type="month" class="inp" id="versement-mois">
     </div>
+    <div class="fg full"><label class="lbl">Imputer sur l'enveloppe (optionnel)</label>
+      <select class="inp" id="versement-env"></select>
+      <div style="font-family:var(--mono);font-size:9px;color:var(--tx3);margin-top:3px">Si choisie : la réserve de cette enveloppe est libérée à hauteur du montant (pas de double déduction dans la caisse).</div>
+    </div>
   </div>
   <div class="modal-actions">
     <button class="btn-sm gold" onclick="saveVersementSalaire()">Confirmer</button>
@@ -1924,6 +1928,9 @@ tr:hover td{background:var(--s3);color:var(--tx)}
     </div>
     <div class="fg full"><label class="lbl">Description (optionnel)</label>
       <input type="text" class="inp" id="charge-desc" placeholder="Ex: tuk-tuk livraison, recharge crédit…">
+    </div>
+    <div class="fg full"><label class="lbl">Imputer sur l'enveloppe (optionnel)</label>
+      <select class="inp" id="charge-env"></select>
     </div>
   </div>
   <div class="modal-actions">
@@ -4238,7 +4245,7 @@ function buildReleve(borneFn){
   const envsPct = (DB.enveloppes||[]).filter(env=>env.typeEnv!=="moe_auto");
 
   // ── Mises de côté (commandes : une ligne par versement ; ventes directes : une ligne par vente) ──
-  const envMv = []; const envByVers = {};
+  const envMv = []; const envByVers = {}; const resEv = [];   // resEv : réserves par enveloppe (pour libérer la réserve quand une dépense y est imputée)
   DB.commandes.filter(c=>c.statut!=="cancelled").forEach(c=>{
     const vs = versementsCmd(c); if(!vs.length || !envsPct.length) return;
     const res = envsPct.map(env=>({env, r:reserveParVersement(c,env)}));
@@ -4246,6 +4253,7 @@ function buildReleve(borneFn){
       const parts = res.map(x=>({env:x.env, m:(x.r[idx]||{}).montant||0, pct:(x.r[idx]||{}).pct, info:x.r[idx]})).filter(p=>p.m!==0);
       const t = parts.reduce((s,p)=>s+p.m,0); if(!t) return;
       envByVers[c.id+"|"+idx] = t;
+      parts.forEach(p=>resEv.push({env:p.env.id, date:v.date||c.date||"", m:p.m}));
       const i0 = parts[0].info, part = i0.ca>0 ? i0.base/i0.ca*100 : 0;
       const calc = ["Marge de la commande : "+fmt(i0.ca)+" − "+fmt(i0.ca-i0.base)+" (coût) = "+fmt(i0.base)+" soit "+Math.round(part*10)/10+" % du prix"]
         .concat(parts.map(p=>"Enveloppe « "+p.env.nom+" » ("+p.pct+" % de la marge"+(i0.facteur<1?", ×0,5 production externe":"")+") : "+sg(-p.m).replace("−","−")+" sur ce versement"));
@@ -4263,6 +4271,7 @@ function buildReleve(borneFn){
       if(pct===null) pct=env.pct||0; return {env,pct,m:Math.round(base*pct/100)};
     }).filter(p=>p.m>0);
     const t=parts.reduce((s,p)=>s+p.m,0); if(!t) return;
+    parts.forEach(p=>resEv.push({env:p.env.id, date:v.date||"", m:p.m}));
     envMv.push({date:v.date||"",heure:v.heure,ord:1,lib:"Mise de côté enveloppes — vente directe « "+(v.article||"")+" »",type:"Réservation enveloppe",credit:0,debit:t,id:"venv_"+v.id,typeTx:"enveloppe",ref:(v.client||v.clientNom||""),reel:false,
       why:"Vente directe encaissée : "+fmt(base)+" de marge brute, dont une part est mise de côté pour les enveloppes. Ce n'est pas une dépense : l'argent reste chez vous mais il est réservé.",
       calc:["Marge brute de la vente : "+fmt(base)].concat(parts.map(p=>"Enveloppe « "+p.env.nom+" » ("+p.pct+" %) : −"+fmt(p.m)))});
@@ -4353,7 +4362,25 @@ function buildReleve(borneFn){
       mouvements.push({date:v.date||"",heure:v.heure,lib,type:"Salaire",credit:0,debit:v.montant||0,id:emp.id+"_"+v.id,typeTx:"salaire",empId:emp.id,versId:v.id,why});
     });
   });
-  envMv.forEach(m=>mouvements.push(m));
+  // ── Dépenses imputées sur une enveloppe : la réserve est libérée (pas de double déduction) ──
+  const imp = [];
+  (DB.enveloppes||[]).forEach(env=>{ (env.paiements||[]).forEach(p=>{ if(!p.caisse || !(p.montant>0)) return; imp.push({envId:env.id, date:p.date||"", heure:p.heure, amount:p.montant, src:"paiement", id:p.id, nom:env.nom, desc:p.desc||""}); }); });
+  (DB.employes||[]).forEach(emp=>{ (emp.versements||[]).forEach(v=>{ if(v.envId && v.montant>0) imp.push({envId:v.envId, date:v.date||"", heure:v.heure, amount:v.montant, src:"salaire", id:emp.id+"_"+v.id, desc:emp.nom}); }); });
+  (DB.charges||[]).forEach(c=>{ if(c.envId && c.montant>0) imp.push({envId:c.envId, date:c.date||"", heure:c.heure, amount:c.montant, src:"charge", id:c.id, desc:c.desc||c.libelle||c.cat||"Charge"}); });
+  imp.filter(x=>x.src==="paiement").forEach(x=>{
+    mouvements.push({date:x.date,heure:x.heure,lib:"Paiement enveloppe — "+x.nom+(x.desc?" ("+x.desc+")":""),type:"Paiement enveloppe",credit:0,debit:x.amount,id:x.id,typeTx:"envpaiement",envId:x.envId,
+      why:"Vraie dépense payée avec l'enveloppe « "+x.nom+" » (charge fixe). L'argent sort de la caisse ; la réserve de l'enveloppe est libérée du même montant (ligne « Réserve libérée »), donc l'effet net sur la caisse nette est nul tant que la réserve suffit."});
+  });
+  const libere = {};
+  imp.sort((a,b)=>String(a.date).localeCompare(String(b.date))||_hmFmt(a.heure).localeCompare(_hmFmt(b.heure))).forEach(x=>{
+    const env=(DB.enveloppes||[]).find(e=>e.id===x.envId); if(!env) return;
+    const reserve=resEv.filter(r=>r.env===x.envId && r.date<=x.date).reduce((s,r)=>s+r.m,0);
+    const rel=Math.max(0, Math.min(x.amount, reserve-(libere[x.envId]||0)));
+    if(!rel) return;
+    libere[x.envId]=(libere[x.envId]||0)+rel;
+    envMv.push({date:x.date,heure:x.heure,ord:2,lib:"Réserve libérée — "+env.nom+" ("+(x.src==="salaire"?"salaire "+x.desc:x.desc||"paiement")+")",type:"Réserve libérée",credit:rel,debit:0,id:"lib_"+x.src+"_"+x.id,typeTx:"enveloppe",reel:false,
+      why:"Cette dépense ("+fmt(x.amount)+") est imputée sur l'enveloppe « "+env.nom+" » : "+fmt(rel)+" de la réserve déjà mise de côté sont libérés, pour ne pas compter la même charge deux fois."+(rel<x.amount?" La réserve ne suffisait pas : le reste ("+fmt(x.amount-rel)+") réduit la caisse nette.":"")});
+  });  envMv.forEach(m=>mouvements.push(m));
   // Prélèvements dirigeant (sorties)
   ;(DB.prelevements||[]).forEach(p=>{
     mouvements.push({date:p.date||"",heure:p.heure,lib:"Prélèvement dirigeant"+(p.motif?" — "+p.motif:""),type:"Prélèvement",credit:0,debit:p.montant||0,id:p.id,typeTx:"prelevement",
@@ -4385,7 +4412,7 @@ function getCaisse(){
   const seuil = capital*0.10;
   const alerte = nette<0 ? "rouge" : (capital>0 && nette<seuil ? "orange" : "vert");
   return { capital, apports:cr.apport||0, acomptes:(cr.acompte||0)-(db.acompte||0), ventesDir:cr.vente||0, soldesDepart:cr.solde_depart||0, remises:cr.remise||0,
-    charges:db.charge||0, budgetSorties:db.budget||0, contribEnv:(db.enveloppe||0)-(cr.enveloppe||0), salairesSorties:db.salaire||0, prelevementsSorties:db.prelevement||0,
+    charges:(db.charge||0)+(db.envpaiement||0), budgetSorties:db.budget||0, contribEnv:(db.enveloppe||0)-(cr.enveloppe||0), salairesSorties:db.salaire||0, prelevementsSorties:db.prelevement||0,
     entrees, sorties, nette, alerte };
 }
 
@@ -4402,6 +4429,7 @@ const _RL_CAT = {
   charge:{lab:"Charges",ico:"🧾",sens:"out",col:"var(--rd2)"},
   salaire:{lab:"Salaires",ico:"👷",sens:"out",col:"var(--vi2)"},
   enveloppe:{lab:"Mises de côté",ico:"✉️",sens:"out",col:"var(--pk2)"},
+  envpaiement:{lab:"Paiements d'enveloppes",ico:"🧾",sens:"out",col:"var(--rd2)"},
   prelevement:{lab:"Prélèvements",ico:"💸",sens:"out",col:"var(--rd2)"}
 };
 let _rl = {q:"",cat:"",sens:"",cmd:"",day:"",view:"chrono",sort:"desc",open:{}};
@@ -4486,7 +4514,7 @@ function renderReleveUI(){
     if(wrap) wrap.style.display=""; if(alt) alt.style.display="none";
     const list=_rlFiltered();
     const rows = _rl.sort==="desc" ? list.slice().reverse() : list;
-    const canDel = {apport:1,solde_depart:1,acompte:1,vente:1,charge:1,budget:1,remise:1,salaire:1,prelevement:1};
+    const canDel = {apport:1,solde_depart:1,acompte:1,vente:1,charge:1,budget:1,remise:1,salaire:1,prelevement:1,envpaiement:1};
     el("releve-table").innerHTML = rows.length ? rows.map(m=>{
       const cat=_RL_CAT[m.typeTx]||{lab:m.type,ico:"•",col:"var(--tx3)"};
       const open=!!_rl.open[m._i];
@@ -4523,7 +4551,7 @@ function renderReleveUI(){
     if(_rl.view==="cmd"){
       const g={};
       all.forEach(m=>{ if(m.cmdId==null) return; const o=g[m.cmdId]||(g[m.cmdId]={id:m.cmdId,pay:0,rem:0,achat:0,env:0,n:0});
-        if(m.typeTx==="acompte")o.pay+=m.credit; else if(m.typeTx==="remise")o.rem+=m.credit; else if(m.typeTx==="budget")o.achat+=m.debit; else if(m.typeTx==="enveloppe")o.env+=m.debit; o.n++; });
+        if(m.typeTx==="acompte")o.pay+=m.credit; else if(m.typeTx==="remise")o.rem+=m.credit; else if(m.typeTx==="budget")o.achat+=m.debit; else if(m.typeTx==="enveloppe")o.env+=m.debit-m.credit; o.n++; });
       const hors = all.filter(m=>m.cmdId==null);
       const hIn=hors.reduce((s,m)=>s+m.credit,0), hOut=hors.reduce((s,m)=>s+m.debit,0);
       const ids=Object.keys(g).sort((a,b)=>String(b).localeCompare(String(a),undefined,{numeric:true}));
@@ -4678,6 +4706,9 @@ function deleteReleveRow(idx){
       break;
     case "charge":
       DB.charges = (DB.charges||[]).filter(c=>c.id!==m.id);
+      break;
+    case "envpaiement":
+      (DB.enveloppes||[]).forEach(e=>{ e.paiements=(e.paiements||[]).filter(p=>p.id!==m.id); });
       break;
     case "budget": {
       const c = DB.commandes.find(x=>x.id===m.cmdId);
@@ -6170,6 +6201,14 @@ const COLORS_CHART = ["#58a6ff","#3fb950","#d29922","#f78166","#bc8cff","#56d364
 let _chargesCharts = {};
 let _chargesPeriode = "";
 
+// Liste déroulante « Imputer sur l'enveloppe » (valeur vide = aucune enveloppe)
+function fillEnvSelect(selId, val, devine){
+  const s=document.getElementById(selId); if(!s) return;
+  const envs=(DB.enveloppes||[]).filter(e=>e.typeEnv!=="moe_auto");
+  let v=val||"";
+  if(!v && devine){ const e=envs.find(x=>devine.test(x.nom||"")); if(e) v=e.id; }
+  s.innerHTML='<option value="">— Aucune (dépense en plus des réserves) —</option>'+envs.map(e=>'<option value="'+_rlEsc(e.id)+'"'+(e.id===v?' selected':"")+'>'+_rlEsc(e.nom)+'</option>').join("");
+}
 function openModalCharge(id){
   // Peupler les catégories variables
   const sel = document.getElementById("charge-cat");
@@ -6181,6 +6220,7 @@ function openModalCharge(id){
     document.getElementById("charge-montant").value="";
     document.getElementById("charge-date").value=today();
     document.getElementById("charge-desc").value="";
+    fillEnvSelect("charge-env","",null);
   } else {
     const c=(DB.charges||[]).find(x=>x.id===id); if(!c) return;
     document.getElementById("charge-modal-title").textContent="Modifier la charge";
@@ -6190,6 +6230,7 @@ function openModalCharge(id){
     document.getElementById("charge-montant").value=c.montant||"";
     document.getElementById("charge-date").value=c.date||"";
     document.getElementById("charge-desc").value=c.desc||c.libelle||"";
+    fillEnvSelect("charge-env",c.envId,null);
   }
   openModal("modal-charge");
 }
@@ -6206,6 +6247,7 @@ function saveChargeTx(){
     montant, date,
     desc:document.getElementById("charge-desc").value.trim()
   };
+  const _ce=(document.getElementById("charge-env")||{}).value; if(_ce) tx.envId=_ce;
   if(!DB.charges) DB.charges=[];
   if(editId){const idx=DB.charges.findIndex(c=>c.id===editId);if(idx>=0){tx.heure=DB.charges[idx].heure;DB.charges[idx]=tx;}}
   else {tx.heure=_hmNow();DB.charges.unshift(tx);}
@@ -6839,6 +6881,7 @@ function openModalVersement(empId, versId){
     document.getElementById("versement-date").value=v.date||today();
     document.getElementById("versement-mois").value=v.mois||moisCourant();
     document.getElementById("versement-hint").textContent="✎ Modification du versement existant";
+    fillEnvSelect("versement-env",v.envId,null);
     document.getElementById("versement-employe-id").dataset.editVersId=versId;
   } else {
     document.getElementById("versement-type").value="hebdo";
@@ -6850,6 +6893,7 @@ function openModalVersement(empId, versId){
       ? `Hebdo suggéré : ${fmt(hebdo)} Ar (base ÷ 4)`
       : `Salaire mensuel : ${fmt(emp.salaireBase||0)} Ar`;
     delete document.getElementById("versement-employe-id").dataset.editVersId;
+    fillEnvSelect("versement-env","",/salaire|paie|main.?d/i);
   }
   openModal("modal-versement");
 }
@@ -6882,13 +6926,14 @@ function saveVersementSalaire(){
   const emp = (DB.employes||[]).find(e=>e.id===empId);
   if(!emp) return;
   if(!emp.versements) emp.versements=[];
+  const _ve=(document.getElementById("versement-env")||{}).value||"";
   if(editVersId){
     // Mode modification
     const idx = emp.versements.findIndex(v=>v.id===editVersId);
-    if(idx>=0) emp.versements[idx] = {id:editVersId, montant, date, mois, type, heure:emp.versements[idx].heure};
+    if(idx>=0) emp.versements[idx] = {id:editVersId, montant, date, mois, type, heure:emp.versements[idx].heure}; if(_ve) emp.versements[idx].envId=_ve;
   } else {
     // Mode création
-    emp.versements.push({id:uid("v"), montant, date, mois, type, heure:_hmNow()});
+    emp.versements.push(Object.assign({id:uid("v"), montant, date, mois, type, heure:_hmNow()}, _ve?{envId:_ve}:{}));
   }
   delete document.getElementById("versement-employe-id").dataset.editVersId;
   save(); closeModal("modal-versement"); renderCharges();
@@ -7234,7 +7279,9 @@ function savePaiementEnv(){
   const env=(DB.enveloppes||[]).find(e=>e.id===envId);
   if(!env)return;
   if(!env.paiements) env.paiements=[];
-  const p={id:editId||uid("penv"),montant,date,moisCible,desc:document.getElementById("penv-desc").value.trim()};
+  const _old=editId?(env.paiements||[]).find(x=>x.id===editId):null;
+  // Les nouveaux paiements sont de vraies dépenses (caisse) ; les anciens gardent leur comportement d'origine
+  const p={id:editId||uid("penv"),montant,date,moisCible,desc:document.getElementById("penv-desc").value.trim(),caisse:_old?!!_old.caisse:true,heure:_old?_old.heure:_hmNow()};
   if(editId){const idx=env.paiements.findIndex(x=>x.id===editId);if(idx>=0)env.paiements[idx]=p;}
   else env.paiements.push(p);
   save(); closeModal("modal-paiement-env"); renderEnvDetail(env); renderEnveloppes();
