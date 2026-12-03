@@ -188,6 +188,47 @@ tr:hover td{background:var(--s3);color:var(--tx)}
 .g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px}
 .g21{display:grid;grid-template-columns:2fr 1fr;gap:11px}
 @media(max-width:1000px){.g2,.g21,.g3{grid-template-columns:1fr}}
+/* ── Relevé de caisse détaillé ── */
+.rl-guide{background:var(--s2);border:1px solid var(--br);border-radius:var(--r12);padding:8px 14px;margin-bottom:10px;font-size:12px;color:var(--tx2)}
+.rl-guide summary{cursor:pointer;font-weight:600;color:var(--gd2)}
+.rl-guide ul{margin:8px 0 2px 18px;line-height:1.6}
+.rl-eq{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.rl-eq>div{background:var(--s2);border:1px solid var(--br);border-radius:var(--r12);padding:8px 14px;flex:1;min-width:130px}
+.rl-eq>i{align-self:center;color:var(--tx3);font-style:normal;font-size:16px}
+.rl-eq span{display:block;font-family:var(--mono);font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--tx3)}
+.rl-eq b{font-family:var(--mono);font-size:16px}
+.rl-click{cursor:pointer}.rl-click:hover,.rl-click.on{border-color:var(--gd)!important;background:var(--gdd)!important}
+.rl-cats{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.rl-cat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;background:var(--s2);border:1px solid var(--br);border-left:3px solid var(--c);border-radius:var(--r8);padding:6px 10px;cursor:pointer;font-family:var(--font);color:var(--tx2);min-width:128px;text-align:left}
+.rl-cat:hover,.rl-cat.on{background:var(--s3);border-color:var(--c)}
+.rl-cat.on{box-shadow:0 0 0 1px var(--c)}
+.rl-cat .lab{font-size:11px}.rl-cat .lab small{color:var(--tx3)}.rl-cat b{font-family:var(--mono);font-size:13px}
+.rl-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+.rl-bar .inp{flex:1;min-width:180px;max-width:320px;padding:5px 10px;font-size:12px}
+.rl-views{display:flex;gap:4px}
+.rl-active{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;min-height:2px}
+.rl-chip{background:var(--gdd);border:1px solid var(--gdm);color:var(--gd2);border-radius:20px;padding:2px 10px;font-size:11px}
+.rl-chip a,.rl-reset{cursor:pointer;color:var(--tx2);font-size:11px;text-decoration:underline}
+.rl-table td{vertical-align:top}
+.rl-row{cursor:pointer}.rl-row:hover td{background:var(--s3)}.rl-row.open td{background:var(--s3)}
+.rl-dt b{display:block;font-family:var(--mono);font-size:11px;color:var(--tx2);white-space:nowrap}
+.rl-dt small,.rl-num small{display:block;font-family:var(--mono);font-size:10px;color:var(--tx3);white-space:nowrap;font-weight:400}
+.rl-lib{font-weight:600;color:var(--tx)}
+.rl-why{font-size:11px;color:var(--tx3);line-height:1.45;margin-top:3px;max-width:520px;font-weight:400}
+.rl-refc{font-size:11px;color:var(--tx2)}.rl-ref{cursor:pointer;text-decoration:underline dotted}.rl-ref:hover{color:var(--gd2)}
+.rl-badge{font-family:var(--mono);font-size:10px;color:var(--c);background:var(--s3);padding:2px 7px;border-radius:4px;white-space:nowrap;border:1px solid var(--br)}
+.rl-tag{font-size:9px;color:var(--pk2);margin-top:3px;font-family:var(--mono)}
+.rl-num{font-family:var(--mono);font-weight:700;white-space:nowrap;text-align:right}
+.rl-detail td{background:var(--s1)!important;padding:0!important}
+.rl-dbox{padding:12px 16px;font-size:12px;color:var(--tx2);line-height:1.6}
+.rl-dgrid{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.rl-dgrid>div{background:var(--s2);border:1px solid var(--br);border-radius:var(--r8);padding:6px 12px}
+.rl-dgrid span{display:block;font-family:var(--mono);font-size:9px;text-transform:uppercase;color:var(--tx3)}.rl-dgrid b{font-family:var(--mono);font-size:14px}
+.rl-dbox ul{margin:6px 0 8px 18px;font-family:var(--mono);font-size:11px}
+.rl-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.rl-hint{font-size:11px;color:var(--tx3);margin-top:6px;width:100%}
+.rl-sumrow td{background:var(--s3);font-weight:700}
+.rl-foot{justify-content:flex-end;gap:20px;flex-wrap:wrap;color:var(--tx3)}.rl-foot b{font-family:var(--mono)}
+@media(max-width:768px){.rl-why{max-width:none}.rl-bar .inp{max-width:none}.rl-cat{min-width:calc(50% - 6px)}}
 @media(max-width:768px){.app{grid-template-columns:1fr}.sidebar{display:none}.content{padding:12px}.kpi-grid{grid-template-columns:repeat(2,1fr)}}
 .manifeste{background:linear-gradient(135deg,var(--s2),var(--s3));border:1px solid var(--gdm);border-radius:var(--r16);padding:18px;position:relative;overflow:hidden}
 .manifeste::before{content:attr(data-wm);font-family:var(--serif);font-size:72px;font-weight:700;color:var(--gd);opacity:.04;position:absolute;right:-8px;bottom:-16px;line-height:1;pointer-events:none}
@@ -1076,35 +1117,58 @@ tr:hover td{background:var(--s3);color:var(--tx)}
   <!-- KPIs solde -->
   <div class="kpi-grid" id="caisse-kpis"></div>
 
-  <!-- Relevé bancaire -->
+  <!-- Relevé de caisse (détaillé, interactif) -->
   <div>
     <div class="sh">
       <span class="sh-title">📋 Relevé de caisse — Entrées &amp; Sorties</span>
-      <div style="display:flex;gap:6px;margin-left:auto">
-        <button class="btn-sm" onclick="exportTableCSV('releve-table-full','releve_caisse')" style="padding:3px 8px;font-size:10px">↓ CSV</button>
-        <button class="btn-sm" onclick="exportTableXLSX('releve-table-full','releve_caisse')" style="padding:3px 8px;font-size:10px">↓ Excel</button>
+      <div style="display:flex;gap:6px;margin-left:auto;flex-wrap:wrap">
+        <button class="btn-sm" onclick="exportReleve('csv')" style="padding:3px 8px;font-size:10px">↓ CSV</button>
+        <button class="btn-sm" onclick="exportReleve('xlsx')" style="padding:3px 8px;font-size:10px">↓ Excel</button>
         <button class="btn-sm" onclick="exportCaisseJSON()" style="padding:3px 8px;font-size:10px">↓ JSON</button>
         <label class="btn-sm" style="padding:3px 8px;font-size:10px;cursor:pointer">↑ JSON<input type="file" accept=".json" style="display:none" onchange="importCaisseJSON(event)"></label>
       </div>
     </div>
+
+    <details class="rl-guide">
+      <summary>💡 Comment lire ce relevé ?</summary>
+      <ul>
+        <li><b>Crédit (+)</b> = de l'argent qui entre : paiements clients, ventes directes, apports, remises fournisseur.</li>
+        <li><b>Débit (−)</b> = de l'argent qui sort : achats de matières, charges, salaires, prélèvements.</li>
+        <li><b>Mise de côté</b> (« réserve interne ») = quand une commande passe en <i>Soldée</i>, une part de sa marge est réservée pour les enveloppes. L'argent n'a pas quitté l'entreprise, mais il est retiré du solde disponible. C'est pour cela qu'une commande soldée peut faire <u>baisser</u> le solde.</li>
+        <li>Chaque ligne explique <b>pourquoi</b> elle existe. Cliquez une ligne pour voir le calcul, le solde avant/après et les raccourcis.</li>
+      </ul>
+    </details>
+
+    <div id="rl-summary"></div>
+    <div id="rl-cats" class="rl-cats"></div>
+
+    <div class="rl-bar">
+      <input type="search" id="rl-q" class="inp" placeholder="🔍 Rechercher (client, article, raison…)" oninput="rlSet('q',this.value)">
+      <select id="rl-cmd" class="btn-sm" onchange="rlSet('cmd',this.value)" style="cursor:pointer;font-size:11px"></select>
+      <div class="rl-views">
+        <button class="btn-sm gold" id="rl-v-chrono" onclick="rlSet('view','chrono')">Détail</button>
+        <button class="btn-sm" id="rl-v-cmd" onclick="rlSet('view','cmd')">Par commande</button>
+        <button class="btn-sm" id="rl-v-jour" onclick="rlSet('view','jour')">Par jour</button>
+      </div>
+      <button class="btn-sm" id="rl-sort" onclick="rlSet('sort',_rl.sort==='desc'?'asc':'desc')"></button>
+    </div>
+    <div id="rl-active" class="rl-active"></div>
+
     <div class="table-card">
-      <div class="table-wrap">
-        <table id="releve-table-full">
+      <div class="table-wrap" id="rl-wrap">
+        <table id="releve-table-full" class="rl-table">
           <thead><tr>
-            <th>Date</th><th>Heure</th><th>Libellé</th><th>Commande / Client</th><th>Type</th>
+            <th>Date</th><th>Libellé &amp; explication</th><th>Commande / Client</th><th>Type</th>
             <th style="color:var(--gr3)">Crédit (+)</th>
             <th style="color:var(--rd2)">Débit (−)</th>
-            <th style="color:var(--gd2)">Solde</th>
+            <th style="color:var(--gd2)">Solde après</th>
             <th></th>
           </tr></thead>
           <tbody id="releve-table"></tbody>
         </table>
       </div>
-      <div class="table-footer" style="justify-content:flex-end;gap:20px">
-        <span style="color:var(--tx3)">Total crédits : <span id="releve-total-credit" style="color:var(--gr3);font-family:var(--mono);font-weight:700"></span></span>
-        <span style="color:var(--tx3)">Total débits : <span id="releve-total-debit" style="color:var(--rd2);font-family:var(--mono);font-weight:700"></span></span>
-        <span style="color:var(--tx3)">Solde final : <span id="releve-solde-final" style="font-family:var(--mono);font-weight:700"></span></span>
-      </div>
+      <div id="rl-alt" style="display:none"></div>
+      <div class="table-footer rl-foot" id="rl-foot"></div>
     </div>
   </div>
 
@@ -3987,63 +4051,19 @@ function _hmFmt(h){ return /^\d{1,2}:\d{2}/.test(h||"") ? String(h).slice(0,5).r
 function _refCmd(c){ return c ? "#"+c.id+" · "+(c.client||"Client") : ""; }
 function buildReleve(borneFn){
   const mouvements = [];
-  // Capital (entrée de base)
-  if(DB.capital>0){
-    mouvements.push({date:"0000-00-00",lib:"Capital de base "+BN(),type:"Capital",credit:DB.capital,debit:0,id:null,typeTx:"capital"});
-  }
-  // Apports personnels
-  (DB.apports||[]).forEach(a=>{
-    mouvements.push({date:a.date||"",heure:a.heure,lib:a.desc||"Apport personnel",type:"Apport",credit:a.montant||0,debit:0,id:a.id,typeTx:"apport"});
-  });
-  // Soldes d'ouverture mensuels
-  ;(DB.soldesDepart||[]).forEach(sd=>{
-    mouvements.push({date:sd.mois+"-01",lib:"Solde d'ouverture — "+(sd.note||sd.mois),type:"Solde d'ouverture",credit:sd.montant||0,debit:0,id:"sd_"+sd.mois,typeTx:"solde_depart",mois:sd.mois});
-  });
-  // Versements clients (acomptes/soldes) — historisés et horodatés
-  DB.commandes.filter(c=>c.statut!=="cancelled").forEach(c=>{
-    if(c.versements && c.versements.length){
-      const labels = {acompte_initial:"Acompte",versement_manuel:"Versement",solde_auto_soldee:"Solde (mise en Soldée)"};
-      c.versements.forEach(v=>{
-        const lbl = labels[v.type]||"Versement";
-        mouvements.push({date:v.date||c.date||"",heure:v.heure,lib:lbl+" #"+c.id+" — "+c.client,type:"Versement client",credit:v.montant||0,debit:0,id:v.id,typeTx:"acompte",cmdId:c.id,ref:_refCmd(c)});
-      });
-    } else if((c.acompte||0)>0){
-      // Compatibilité — commandes créées avant l'historique des versements
-      mouvements.push({date:c.date||"",lib:"Acompte #"+c.id+" — "+c.client,type:"Acompte client",credit:c.acompte||0,debit:0,id:null,typeTx:"acompte",cmdId:c.id,ref:_refCmd(c)});
-    }
-  });
-  // Ventes directes (entrées)
-  ;(DB.ventesDirectes||[]).forEach(v=>{
-    mouvements.push({date:v.date||"",heure:v.heure,lib:"Vente directe — "+(v.article||"")+" ("+(v.canal||"")+")",type:"Vente directe",credit:v.total||0,debit:0,id:v.id,typeTx:"vente",ref:(v.client||v.clientNom||"")});
-  });
-  // Charges (sorties)
-  ;(DB.charges||[]).forEach(c=>{
-    mouvements.push({date:c.date||"",heure:c.heure,lib:c.desc||c.libelle||c.cat||"Charge",type:c.type==="fixe"?"Charge fixe":"Charge variable",credit:0,debit:c.montant||0,id:c.id,typeTx:"charge"});
-  });
-  // Budget commandes (sorties — achats matières confirmés)
-  DB.commandes.forEach(c=>{
-    (c.budgetPaiements||[]).forEach(p=>{
-      mouvements.push({date:p.date||"",heure:p.heure,lib:"Budget #"+c.id+" — "+(p.article||""),type:"Budget commande",credit:0,debit:p.montant||0,id:c.id+"_"+p.article,typeTx:"budget",cmdId:c.id,article:p.article,ref:_refCmd(c)});
-    });
-  });
-  // Remises fournisseur (crédits)
-  DB.commandes.forEach(c=>{
-    (c.remises||[]).forEach(r=>{
-      mouvements.push({date:r.date||c.date||"",heure:r.heure,lib:"Remise fournisseur — #"+c.id+(r.motif?" ("+r.motif+")":""),type:"Remise",credit:r.montant||0,debit:0,id:"rem_"+c.id+"_"+r.id,typeTx:"remise",cmdId:c.id,remiseId:r.id,ref:_refCmd(c)});
-    });
-  });
-  // Versements salaires (sorties)
-  ;(DB.employes||[]).forEach(emp=>{
-    (emp.versements||[]).forEach(v=>{
-      const lib = v.type==="hebdo"
-        ? `Versement hebdo — ${emp.nom}`
-        : v.type==="avance_sansdeduction"
-          ? `Avance salaire (sans déduction) — ${emp.nom}`
-          : `Avance salaire — ${emp.nom}`;
-      mouvements.push({date:v.date||"",heure:v.heure,lib,type:"Salaire",credit:0,debit:v.montant||0,id:emp.id+"_"+v.id,typeTx:"salaire",empId:emp.id,versId:v.id});
-    });
-  });
+  const sg = n => (n>=0?"+":"−")+fmt(Math.abs(n));
+  // Budget payé/prévu par commande (mis en cache)
+  const _bi = {};
+  const budgetInfo = c => {
+    if(_bi[c.id]!==undefined) return _bi[c.id];
+    let s = "";
+    try{ const t=getBudgetTotaux(c); if(t && t.totalPrevu>0) s = " Budget d'achats de cette commande : "+fmt(t.totalPaye)+" payés sur "+fmt(t.totalPrevu)+" prévus."; }catch(e){}
+    return (_bi[c.id]=s);
+  };
   const soldees = DB.commandes.filter(c=>c.statut==="soldee"||(c.statut==="delivered"&&(c.acompte||0)>=(c.montant||0)));
+
+  // ── Mises de côté "enveloppes" (calculées quand une commande est soldée) ──
+  const envMv = []; const envByCmd = {};
   ;(DB.enveloppes||[]).filter(env=>env.typeEnv!=="moe_auto").forEach(env=>{
     soldees.forEach(c=>{
       const ca   = c.montant||0;
@@ -4056,24 +4076,298 @@ function buildReleve(borneFn){
       }
       const pct = pctProduit!==null ? pctProduit : (env.pct||0);
       const contrib = Math.round(base*pct/100);
-      if(contrib>0) mouvements.push({date:c.date||"",lib:"Mise de côté enveloppe — "+env.nom+" ("+pct+"%) — #"+c.id,type:"Réservation enveloppe",credit:0,debit:contrib,id:c.id+"_env_"+env.id,typeTx:"enveloppe",ref:_refCmd(c)});
+      if(contrib<=0) return;
+      envByCmd[c.id] = (envByCmd[c.id]||0)+contrib;
+      // Date/heure = dernier versement de la commande (= moment où elle est soldée), pour que le solde se lise dans l'ordre
+      let dEnv = c.date||"", hEnv = "";
+      (c.versements||[]).forEach(v=>{ const k=(v.date||"")+" "+_hmFmt(v.heure); if(k>(dEnv+" "+hEnv)){ dEnv=v.date||dEnv; hEnv=v.heure||""; } });
+      const calc = ["Prix de la commande : "+fmt(ca), "− Coût de production : "+fmt(cout), "= Marge brute : "+fmt(base), "× "+pct+" % = "+fmt(contrib)];
+      let why = "Commande #"+c.id+" ("+(c.client||"Client")+") soldée → "+pct+" % de sa marge brute (soit "+fmt(base)+") est mis de côté pour l'enveloppe « "+env.nom+" ». "
+        + "Ce n'est pas une dépense : l'argent reste chez vous mais il est réservé (charges fixes, etc.). Le calcul porte sur toute la commande ("+fmt(ca)+"), pas seulement sur le dernier versement.";
+      if(!cout) why += " ⚠ Aucun coût de production n'est renseigné sur cette commande : la réserve est calculée sur le prix entier.";
+      envMv.push({date:dEnv,heure:hEnv,ord:1,lib:"Mise de côté enveloppe — "+env.nom+" ("+pct+"%) — #"+c.id,type:"Réservation enveloppe",credit:0,debit:contrib,id:c.id+"_env_"+env.id,typeTx:"enveloppe",cmdId:c.id,ref:_refCmd(c),why,calc,reel:false,envNom:env.nom});
     });
   });
+
+  // Capital (entrée de base)
+  if(DB.capital>0){
+    mouvements.push({date:"0000-00-00",lib:"Capital de base "+BN(),type:"Capital",credit:DB.capital,debit:0,id:null,typeTx:"capital",
+      why:"Fonds de départ de MVG : c'est le point de départ de la caisse."});
+  }
+  // Apports personnels
+  (DB.apports||[]).forEach(a=>{
+    mouvements.push({date:a.date||"",heure:a.heure,lib:a.desc||"Apport personnel",type:"Apport",credit:a.montant||0,debit:0,id:a.id,typeTx:"apport",
+      why:"Argent personnel ajouté à la caisse par le dirigeant. Ce n'est pas un revenu de vente."});
+  });
+  // Soldes d'ouverture mensuels
+  ;(DB.soldesDepart||[]).forEach(sd=>{
+    mouvements.push({date:sd.mois+"-01",lib:"Solde d'ouverture — "+(sd.note||sd.mois),type:"Solde d'ouverture",credit:sd.montant||0,debit:0,id:"sd_"+sd.mois,typeTx:"solde_depart",mois:sd.mois,
+      why:"Montant reporté en début de mois "+sd.mois+" et ajouté à la caisse."});
+  });
+  // Versements clients (acomptes/soldes) — historisés et horodatés
+  DB.commandes.filter(c=>c.statut!=="cancelled").forEach(c=>{
+    if(c.versements && c.versements.length){
+      const labels = {acompte_initial:"Acompte",versement_manuel:"Versement",solde_auto_soldee:"Solde (mise en Soldée)"};
+      let cum = 0;
+      c.versements.forEach(v=>{
+        const lbl = labels[v.type]||"Versement";
+        cum += v.montant||0;
+        const reste = Math.max(0,(c.montant||0)-cum);
+        const nom = c.client||"Le client";
+        let why = v.type==="acompte_initial" ? nom+" a versé un acompte pour la commande #"+c.id+"."
+          : v.type==="solde_auto_soldee" ? "Le reste de la commande #"+c.id+" a été encaissé au passage en « Soldée » : "+nom+" a fini de payer."
+          : nom+" a versé une somme sur la commande #"+c.id+".";
+        why += reste>0 ? " Total encaissé : "+fmt(cum)+" sur "+fmt(c.montant||0)+" — reste "+fmt(reste)+" à encaisser."
+                       : " Commande entièrement payée ("+fmt(c.montant||0)+").";
+        const calc = ["Prix de la commande : "+fmt(c.montant||0), "Déjà encaissé (avec ce versement) : "+fmt(cum), "Reste à encaisser : "+fmt(reste)];
+        if(reste===0 && envByCmd[c.id]){
+          why += " ⚠ Effet secondaire : une commande soldée met "+fmt(envByCmd[c.id])+" de côté dans les enveloppes (ligne « Mise de côté » juste après) → effet net de ce versement sur la caisse : "+sg((v.montant||0)-envByCmd[c.id])+".";
+          calc.push("Versement : +"+fmt(v.montant||0)+"  |  Mises de côté déclenchées : −"+fmt(envByCmd[c.id])+"  |  Net : "+sg((v.montant||0)-envByCmd[c.id]));
+        }
+        mouvements.push({date:v.date||c.date||"",heure:v.heure,lib:lbl+" #"+c.id+" — "+c.client,type:"Versement client",credit:v.montant||0,debit:0,id:v.id,typeTx:"acompte",cmdId:c.id,ref:_refCmd(c),why,calc,reel:true});
+      });
+    } else if((c.acompte||0)>0){
+      // Compatibilité — commandes créées avant l'historique des versements
+      mouvements.push({date:c.date||"",lib:"Acompte #"+c.id+" — "+c.client,type:"Acompte client",credit:c.acompte||0,debit:0,id:null,typeTx:"acompte",cmdId:c.id,ref:_refCmd(c),
+        why:(c.client||"Le client")+" a versé "+fmt(c.acompte||0)+" sur la commande #"+c.id+" (ancien enregistrement, sans heure)."});
+    }
+  });
+  // Ventes directes (entrées)
+  ;(DB.ventesDirectes||[]).forEach(v=>{
+    mouvements.push({date:v.date||"",heure:v.heure,lib:"Vente directe — "+(v.article||"")+" ("+(v.canal||"")+")",type:"Vente directe",credit:v.total||0,debit:0,id:v.id,typeTx:"vente",ref:(v.client||v.clientNom||""),
+      why:"Vente directe de « "+(v.article||"article")+" »"+(v.canal?" via "+v.canal:"")+", payée tout de suite (sans commande)."});
+  });
+  // Charges (sorties)
+  ;(DB.charges||[]).forEach(c=>{
+    mouvements.push({date:c.date||"",heure:c.heure,lib:c.desc||c.libelle||c.cat||"Charge",type:c.type==="fixe"?"Charge fixe":"Charge variable",credit:0,debit:c.montant||0,id:c.id,typeTx:"charge",
+      why:"Dépense de fonctionnement "+(c.type==="fixe"?"fixe":"variable")+(c.cat?" ("+c.cat+")":"")+" payée avec la caisse. Elle n'est liée à aucune commande en particulier."});
+  });
+  // Budget commandes (sorties — achats matières confirmés)
+  DB.commandes.forEach(c=>{
+    (c.budgetPaiements||[]).forEach(p=>{
+      mouvements.push({date:p.date||"",heure:p.heure,lib:"Budget #"+c.id+" — "+(p.article||""),type:"Budget commande",credit:0,debit:p.montant||0,id:c.id+"_"+p.article,typeTx:"budget",cmdId:c.id,article:p.article,ref:_refCmd(c),
+        why:"Achat « "+(p.article||"matière")+" » payé pour fabriquer la commande #"+c.id+" ("+(c.client||"Client")+"). C'est de l'argent réellement sorti."+budgetInfo(c),reel:true});
+    });
+  });
+  // Remises fournisseur (crédits)
+  DB.commandes.forEach(c=>{
+    (c.remises||[]).forEach(r=>{
+      mouvements.push({date:r.date||c.date||"",heure:r.heure,lib:"Remise fournisseur — #"+c.id+(r.motif?" ("+r.motif+")":""),type:"Remise",credit:r.montant||0,debit:0,id:"rem_"+c.id+"_"+r.id,typeTx:"remise",cmdId:c.id,remiseId:r.id,ref:_refCmd(c),
+        why:"Le fournisseur a accordé une remise sur les achats de la commande #"+c.id+(r.motif?" ("+r.motif+")":"")+" : le coût baisse, l'argent revient en caisse."});
+    });
+  });
+  // Versements salaires (sorties)
+  ;(DB.employes||[]).forEach(emp=>{
+    (emp.versements||[]).forEach(v=>{
+      const lib = v.type==="hebdo"
+        ? `Versement hebdo — ${emp.nom}`
+        : v.type==="avance_sansdeduction"
+          ? `Avance salaire (sans déduction) — ${emp.nom}`
+          : `Avance salaire — ${emp.nom}`;
+      const why = v.type==="hebdo" ? "Paiement du salaire de la semaine à "+emp.nom+"."
+        : v.type==="avance_sansdeduction" ? "Avance versée à "+emp.nom+", non déduite de son salaire."
+        : "Avance versée à "+emp.nom+", elle sera déduite de son prochain salaire.";
+      mouvements.push({date:v.date||"",heure:v.heure,lib,type:"Salaire",credit:0,debit:v.montant||0,id:emp.id+"_"+v.id,typeTx:"salaire",empId:emp.id,versId:v.id,why});
+    });
+  });
+  envMv.forEach(m=>mouvements.push(m));
   // Prélèvements dirigeant (sorties)
   ;(DB.prelevements||[]).forEach(p=>{
-    mouvements.push({date:p.date||"",heure:p.heure,lib:"Prélèvement dirigeant"+(p.motif?" — "+p.motif:""),type:"Prélèvement",credit:0,debit:p.montant||0,id:p.id,typeTx:"prelevement"});
+    mouvements.push({date:p.date||"",heure:p.heure,lib:"Prélèvement dirigeant"+(p.motif?" — "+p.motif:""),type:"Prélèvement",credit:0,debit:p.montant||0,id:p.id,typeTx:"prelevement",
+      why:"Argent retiré de la caisse par le dirigeant pour son usage personnel"+(p.motif?" ("+p.motif+")":"")+". Ce n'est pas une charge de production."});
   });
-  // Trier par date
+  // Trier par date, heure, puis ordre (la mise de côté après le versement qui la déclenche)
   mouvements.sort((a,b)=>{
-    if(a.date==="0000-00-00") return -1;
-    if(b.date==="0000-00-00") return 1;
-    return a.date.localeCompare(b.date) || _hmFmt(a.heure).localeCompare(_hmFmt(b.heure));
+    if(a.date==="0000-00-00" && b.date!=="0000-00-00") return -1;
+    if(b.date==="0000-00-00" && a.date!=="0000-00-00") return 1;
+    return a.date.localeCompare(b.date) || _hmFmt(a.heure).localeCompare(_hmFmt(b.heure)) || ((a.ord||0)-(b.ord||0));
   });
-  // Filtrer par période
-  const filtered = borneFn ? mouvements.filter(m=>m.date==="0000-00-00"||borneFn(m.date)) : mouvements;
-  // Calculer solde running
+  // Solde courant calculé sur TOUS les mouvements (le solde reste vrai même si on filtre la période)
   let solde = 0;
-  return filtered.map(m=>{ solde += m.credit - m.debit; return {...m, solde}; });
+  const all = mouvements.map(m=>{ const avant=solde; solde += m.credit - m.debit; return {...m, avant, solde}; });
+  if(!borneFn) return all;
+  const vis = all.filter(m=>m.date!=="0000-00-00" && borneFn(m.date));
+  vis.ouverture = vis.length ? vis[0].avant : solde;
+  return vis;
+}
+
+// ═══════════════ RELEVÉ DE CAISSE — interface détaillée (micro + macro) ═══════════════
+const _RL_CAT = {
+  capital:{lab:"Capital",ico:"🏦",sens:"in",col:"var(--gd2)"},
+  apport:{lab:"Apports",ico:"🤝",sens:"in",col:"var(--cy2)"},
+  solde_depart:{lab:"Soldes d'ouverture",ico:"📅",sens:"in",col:"var(--gd2)"},
+  acompte:{lab:"Paiements clients",ico:"💵",sens:"in",col:"var(--gr3)"},
+  vente:{lab:"Ventes directes",ico:"🛍",sens:"in",col:"var(--gr3)"},
+  remise:{lab:"Remises fournisseur",ico:"🏷",sens:"in",col:"var(--bl2)"},
+  budget:{lab:"Achats matières",ico:"🧵",sens:"out",col:"var(--am2)"},
+  charge:{lab:"Charges",ico:"🧾",sens:"out",col:"var(--rd2)"},
+  salaire:{lab:"Salaires",ico:"👷",sens:"out",col:"var(--vi2)"},
+  enveloppe:{lab:"Mises de côté",ico:"✉️",sens:"out",col:"var(--pk2)"},
+  prelevement:{lab:"Prélèvements",ico:"💸",sens:"out",col:"var(--rd2)"}
+};
+let _rl = {q:"",cat:"",sens:"",cmd:"",day:"",view:"chrono",sort:"desc",open:{}};
+function _rlEsc(s){ return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function _rlDate(d){ if(!d||d==="0000-00-00") return "Départ"; const p=d.split("-"); return p.length===3 ? p[2]+"/"+p[1]+"/"+p[0].slice(2) : d; }
+function _rlSg(n){ return (n>=0?"+":"−")+fmt(Math.abs(n)); }
+function _rlSoldeCol(s){ return s<0?"var(--rd2)":(DB.capital>0&&s<DB.capital*0.1)?"var(--am2)":"var(--gr3)"; }
+
+function rlSet(k,v){
+  if(k==="cat"||k==="sens"||k==="cmd"||k==="day"){ if(_rl[k]===v) v=""; }
+  _rl[k]=v;
+  if((k==="cmd"||k==="day"||k==="cat"||k==="sens") && v && _rl.view!=="chrono") _rl.view="chrono";
+  const sel=document.getElementById("rl-cmd"); if(sel && k==="cmd") sel.value=v||"";
+  renderReleveUI();
+}
+function rlReset(){ _rl.q="";_rl.cat="";_rl.sens="";_rl.cmd="";_rl.day="";const q=document.getElementById("rl-q");if(q)q.value="";const s=document.getElementById("rl-cmd");if(s)s.value="";renderReleveUI(); }
+function rlToggle(i){ _rl.open[i]=!_rl.open[i]; renderReleveUI(); }
+function rlOpenCmd(id){ nav('commandes',document.querySelector("[onclick*='commandes']")); setTimeout(()=>editCommande(id),300); }
+
+function renderReleveToolbar(){
+  const sel=document.getElementById("rl-cmd"); if(!sel) return;
+  const seen={}; (_releveActuel||[]).forEach(m=>{ if(m.cmdId!=null) seen[m.cmdId]=1; });
+  const opts = DB.commandes.filter(c=>seen[c.id]).sort((a,b)=>String(b.id).localeCompare(String(a.id),undefined,{numeric:true}))
+    .map(c=>`<option value="${_rlEsc(c.id)}">#${_rlEsc(c.id)} · ${_rlEsc(c.client||"Client")}</option>`).join("");
+  sel.innerHTML = `<option value="">Toutes les commandes</option>`+opts;
+  sel.value = _rl.cmd||"";
+}
+
+function _rlFiltered(){
+  const q=_rl.q.trim().toLowerCase();
+  return (_releveActuel||[]).map((m,i)=>({...m,_i:i})).filter(m=>{
+    if(_rl.cat && m.typeTx!==_rl.cat) return false;
+    if(_rl.sens==="in" && !(m.credit>0)) return false;
+    if(_rl.sens==="out" && !(m.debit>0)) return false;
+    if(_rl.cmd && String(m.cmdId)!==String(_rl.cmd)) return false;
+    if(_rl.day && m.date!==_rl.day) return false;
+    if(q){ const hay=(m.lib+" "+(m.ref||"")+" "+(m.why||"")+" "+((_RL_CAT[m.typeTx]||{}).lab||"")+" "+m.date).toLowerCase(); if(!hay.includes(q)) return false; }
+    return true;
+  });
+}
+
+function renderReleveUI(){
+  const all = _releveActuel||[];
+  const el = id=>document.getElementById(id);
+  if(!el("releve-table")) return;
+  const totIn = all.reduce((s,m)=>s+m.credit,0), totOut = all.reduce((s,m)=>s+m.debit,0);
+  const ouv = all.ouverture!==undefined ? all.ouverture : 0;
+  const fin = all.length ? all[all.length-1].solde : ouv;
+
+  // ── MACRO : bandeau + cartes par catégorie ──
+  const sum = el("rl-summary");
+  if(sum) sum.innerHTML =
+    `<div class="rl-eq"><div><span>Solde au départ</span><b style="color:var(--tx2)">${fmt(ouv)}</b></div><i>+</i>`+
+    `<div class="rl-click ${_rl.sens==="in"?"on":""}" onclick="rlSet('sens','in')" title="Voir uniquement les entrées"><span>Entrées</span><b style="color:var(--gr3)">${fmt(totIn)}</b></div><i>−</i>`+
+    `<div class="rl-click ${_rl.sens==="out"?"on":""}" onclick="rlSet('sens','out')" title="Voir uniquement les sorties"><span>Sorties</span><b style="color:var(--rd2)">${fmt(totOut)}</b></div><i>=</i>`+
+    `<div><span>Solde ${all.ouverture!==undefined?"fin de période":"actuel"}</span><b style="color:${_rlSoldeCol(fin)}">${fmt(fin)}</b></div></div>`;
+  const cats = {}; all.forEach(m=>{ const o=cats[m.typeTx]||(cats[m.typeTx]={n:0,in:0,out:0}); o.n++; o.in+=m.credit; o.out+=m.debit; });
+  const cEl = el("rl-cats");
+  if(cEl) cEl.innerHTML = Object.keys(_RL_CAT).filter(k=>cats[k]).map(k=>{
+    const d=_RL_CAT[k], o=cats[k], isIn=d.sens==="in", amt=isIn?o.in:o.out;
+    return `<button class="rl-cat ${_rl.cat===k?"on":""}" style="--c:${d.col}" onclick="rlSet('cat','${k}')" title="Filtrer : ${_rlEsc(d.lab)}">`+
+      `<span class="ico">${d.ico}</span><span class="lab">${_rlEsc(d.lab)} <small>(${o.n})</small></span>`+
+      `<b style="color:${isIn?"var(--gr3)":"var(--rd2)"}">${isIn?"+":"−"}${fmt(amt)}</b></button>`;
+  }).join("");
+
+  // ── Filtres actifs ──
+  const chips=[];
+  if(_rl.sens) chips.push(["sens",_rl.sens==="in"?"Entrées seulement":"Sorties seulement"]);
+  if(_rl.cat) chips.push(["cat",(_RL_CAT[_rl.cat]||{}).lab||_rl.cat]);
+  if(_rl.cmd){ const c=DB.commandes.find(x=>String(x.id)===String(_rl.cmd)); chips.push(["cmd","Commande #"+_rl.cmd+(c?" · "+(c.client||""):"")]); }
+  if(_rl.day) chips.push(["day","Jour : "+_rlDate(_rl.day)]);
+  if(_rl.q.trim()) chips.push(["q","Recherche : « "+_rl.q.trim()+" »"]);
+  const act = el("rl-active");
+  if(act) act.innerHTML = chips.length ? chips.map(([k,l])=>`<span class="rl-chip">${_rlEsc(l)} <a onclick="${k==="q"?"document.getElementById('rl-q').value='';rlSet('q','')":"rlSet('"+k+"','')"}">✕</a></span>`).join("")+` <a class="rl-reset" onclick="rlReset()">Tout réinitialiser</a>` : "";
+
+  // boutons de vue / tri
+  ["chrono","cmd","jour"].forEach(v=>{ const b=el("rl-v-"+v); if(b) b.className="btn-sm"+(_rl.view===v?" gold":""); });
+  const sb=el("rl-sort"); if(sb) sb.textContent = _rl.sort==="desc" ? "↓ Récents en haut" : "↑ Anciens en haut";
+
+  const wrap=el("rl-wrap"), alt=el("rl-alt"), foot=el("rl-foot");
+  if(_rl.view==="chrono"){
+    if(wrap) wrap.style.display=""; if(alt) alt.style.display="none";
+    const list=_rlFiltered();
+    const rows = _rl.sort==="desc" ? list.slice().reverse() : list;
+    const canDel = {apport:1,solde_depart:1,acompte:1,vente:1,charge:1,budget:1,remise:1,salaire:1,prelevement:1};
+    el("releve-table").innerHTML = rows.length ? rows.map(m=>{
+      const cat=_RL_CAT[m.typeTx]||{lab:m.type,ico:"•",col:"var(--tx3)"};
+      const open=!!_rl.open[m._i];
+      const effet = m.credit>0 ? _rlSg(m.credit) : "−"+fmt(m.debit);
+      let btns = m.typeTx==="apport" ? `<button class="btn-sm" onclick="event.stopPropagation();openModalApport('${m.id}')" style="padding:2px 6px;font-size:10px">✎</button>` : "";
+      if(canDel[m.typeTx]) btns += `<button class="btn-sm" onclick="event.stopPropagation();deleteReleveRow(${m._i})" style="padding:2px 6px;font-size:10px;color:var(--rd2)" title="Supprimer">🗑</button>`;
+      const refTxt = m.cmdId!=null ? `<a class="rl-ref" onclick="event.stopPropagation();rlSet('cmd','${_rlEsc(m.cmdId)}')" title="Voir tous les mouvements de cette commande">${_rlEsc(m.ref||("#"+m.cmdId))}</a>` : _rlEsc(m.ref||"—");
+      let h = `<tr class="rl-row ${open?"open":""}" onclick="rlToggle(${m._i})">
+        <td class="rl-dt"><b>${_rlDate(m.date)}</b><small>${_hmFmt(m.heure)||"—"}</small></td>
+        <td><div class="rl-lib">${cat.ico} ${_rlEsc(m.lib)}</div><div class="rl-why">${_rlEsc(m.why||"")}</div></td>
+        <td class="rl-refc">${refTxt}</td>
+        <td><span class="rl-badge" style="--c:${cat.col}">${_rlEsc(cat.lab.replace(/s$/,""))}</span>${m.reel===false?`<div class="rl-tag">réserve interne</div>`:""}</td>
+        <td class="rl-num" style="color:var(--gr3)">${m.credit>0?"+"+fmt(m.credit):"—"}</td>
+        <td class="rl-num" style="color:var(--rd2)">${m.debit>0?"−"+fmt(m.debit):"—"}</td>
+        <td class="rl-num" style="color:${_rlSoldeCol(m.solde)}">${fmt(m.solde)}<small>avant : ${fmt(m.avant)}</small></td>
+        <td style="white-space:nowrap">${btns}</td></tr>`;
+      if(open){
+        const lines=(m.calc||[]).map(x=>`<li>${_rlEsc(x)}</li>`).join("");
+        let acts="";
+        if(m.cmdId!=null) acts += `<button class="btn-sm" onclick="event.stopPropagation();rlOpenCmd('${_rlEsc(m.cmdId)}')">Ouvrir la commande #${_rlEsc(m.cmdId)}</button> <button class="btn-sm" onclick="event.stopPropagation();rlSet('cmd','${_rlEsc(m.cmdId)}')">Tous les mouvements de #${_rlEsc(m.cmdId)}</button> `;
+        acts += `<button class="btn-sm" onclick="event.stopPropagation();rlSet('day','${_rlEsc(m.date)}')">Toute la journée du ${_rlDate(m.date)}</button>`;
+        if(m.typeTx==="enveloppe") acts += `<div class="rl-hint">Pour annuler cette mise de côté : changer le statut de la commande (hors « Soldée »), ou modifier le % de l'enveloppe (section Enveloppes / Prix &amp; Marges).</div>`;
+        h += `<tr class="rl-detail"><td colspan="8"><div class="rl-dbox">
+          <div class="rl-dgrid"><div><span>Solde avant</span><b>${fmt(m.avant)}</b></div><div><span>Effet sur la caisse</span><b style="color:${m.credit>0?"var(--gr3)":"var(--rd2)"}">${effet}</b></div><div><span>Solde après</span><b style="color:${_rlSoldeCol(m.solde)}">${fmt(m.solde)}</b></div></div>
+          <p>${_rlEsc(m.why||"")}</p>${lines?`<ul>${lines}</ul>`:""}<div class="rl-acts">${acts}</div></div></td></tr>`;
+      }
+      return h;
+    }).join("") : `<tr><td colspan="8" class="empty">Aucun mouvement ne correspond aux filtres</td></tr>`;
+    const tIn=list.reduce((s,m)=>s+m.credit,0), tOut=list.reduce((s,m)=>s+m.debit,0);
+    if(foot) foot.innerHTML = `<span>${list.length} mouvement(s) affiché(s)</span><span>Total crédits : <b style="color:var(--gr3)">+${fmt(tIn)}</b></span><span>Total débits : <b style="color:var(--rd2)">−${fmt(tOut)}</b></span><span>Net affiché : <b style="color:${tIn-tOut>=0?"var(--gr3)":"var(--rd2)"}">${_rlSg(tIn-tOut)}</b></span><span>Solde final : <b style="color:${_rlSoldeCol(fin)}">${fmt(fin)}</b></span>`;
+  } else {
+    if(wrap) wrap.style.display="none"; if(alt) alt.style.display="";
+    if(_rl.view==="cmd"){
+      const g={};
+      all.forEach(m=>{ if(m.cmdId==null) return; const o=g[m.cmdId]||(g[m.cmdId]={id:m.cmdId,pay:0,rem:0,achat:0,env:0,n:0});
+        if(m.typeTx==="acompte")o.pay+=m.credit; else if(m.typeTx==="remise")o.rem+=m.credit; else if(m.typeTx==="budget")o.achat+=m.debit; else if(m.typeTx==="enveloppe")o.env+=m.debit; o.n++; });
+      const hors = all.filter(m=>m.cmdId==null);
+      const hIn=hors.reduce((s,m)=>s+m.credit,0), hOut=hors.reduce((s,m)=>s+m.debit,0);
+      const ids=Object.keys(g).sort((a,b)=>String(b).localeCompare(String(a),undefined,{numeric:true}));
+      let T={pay:0,rem:0,achat:0,env:0};
+      let body = ids.map(id=>{
+        const o=g[id], c=DB.commandes.find(x=>String(x.id)===String(id))||{};
+        const net=o.pay+o.rem-o.achat-o.env; T.pay+=o.pay;T.rem+=o.rem;T.achat+=o.achat;T.env+=o.env;
+        const reste=Math.max(0,(c.montant||0)-(c.acompte||0));
+        return `<tr class="rl-row" onclick="rlSet('cmd','${_rlEsc(id)}')"><td><b style="color:var(--gd2)">#${_rlEsc(id)}</b> ${_rlEsc(c.client||"")}<div class="rl-why">${typeof cmdStatusBadge==="function"&&c.statut?cmdStatusBadge(c.statut):""} ${reste>0?"· reste "+fmt(reste)+" à encaisser":"· payée"}</div></td>
+          <td class="rl-num">${fmt(c.montant||0)}</td><td class="rl-num" style="color:var(--gr3)">${o.pay?"+"+fmt(o.pay):"—"}</td><td class="rl-num" style="color:var(--am2)">${o.achat?"−"+fmt(o.achat):"—"}</td>
+          <td class="rl-num" style="color:var(--pk2)">${o.env?"−"+fmt(o.env):"—"}</td><td class="rl-num" style="color:var(--bl2)">${o.rem?"+"+fmt(o.rem):"—"}</td>
+          <td class="rl-num" style="color:${net>=0?"var(--gr3)":"var(--rd2)"}">${_rlSg(net)}</td></tr>`;
+      }).join("");
+      const netT=T.pay+T.rem-T.achat-T.env;
+      alt.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Commande / Client</th><th>Prix</th><th style="color:var(--gr3)">Encaissé</th><th style="color:var(--am2)">Achats matières</th><th style="color:var(--pk2)">Mises de côté</th><th style="color:var(--bl2)">Remises</th><th>Net sur la caisse</th></tr></thead><tbody>${body||`<tr><td colspan="7" class="empty">Aucun mouvement lié à une commande</td></tr>`}
+        <tr class="rl-sumrow"><td>Total commandes</td><td></td><td class="rl-num">+${fmt(T.pay)}</td><td class="rl-num">−${fmt(T.achat)}</td><td class="rl-num">−${fmt(T.env)}</td><td class="rl-num">+${fmt(T.rem)}</td><td class="rl-num">${_rlSg(netT)}</td></tr>
+        <tr class="rl-sumrow"><td colspan="6">Hors commandes (ventes directes, charges, salaires, apports, prélèvements, capital…)</td><td class="rl-num">${_rlSg(hIn-hOut)}</td></tr></tbody></table></div>
+        <div class="rl-hint" style="padding:8px 14px">Cliquez une commande pour voir toutes ses lignes. « Net sur la caisse » = encaissé + remises − achats − mises de côté.</div>`;
+      if(foot) foot.innerHTML = `<span>${ids.length} commande(s)</span><span>Solde final : <b style="color:${_rlSoldeCol(fin)}">${fmt(fin)}</b></span>`;
+    } else {
+      const g={}, order=[];
+      all.forEach(m=>{ const d=m.date; if(!g[d]){g[d]={d,in:0,out:0,n:0,ouv:m.avant};order.push(d);} g[d].in+=m.credit; g[d].out+=m.debit; g[d].n++; g[d].fin=m.solde; });
+      const ds = _rl.sort==="desc" ? order.slice().reverse() : order;
+      alt.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Jour</th><th>Mouvements</th><th>Solde d'ouverture</th><th style="color:var(--gr3)">Entrées</th><th style="color:var(--rd2)">Sorties</th><th>Solde de clôture</th><th>Variation</th></tr></thead><tbody>${ds.map(d=>{const o=g[d],v=o.in-o.out;
+        return `<tr class="rl-row" onclick="rlSet('day','${_rlEsc(d)}')"><td><b>${_rlDate(d)}</b></td><td class="rl-num">${o.n}</td><td class="rl-num">${fmt(o.ouv)}</td><td class="rl-num" style="color:var(--gr3)">${o.in?"+"+fmt(o.in):"—"}</td><td class="rl-num" style="color:var(--rd2)">${o.out?"−"+fmt(o.out):"—"}</td><td class="rl-num" style="color:${_rlSoldeCol(o.fin)}">${fmt(o.fin)}</td><td class="rl-num" style="color:${v>=0?"var(--gr3)":"var(--rd2)"}">${_rlSg(v)}</td></tr>`;}).join("")||`<tr><td colspan="7" class="empty">Aucun mouvement</td></tr>`}</tbody></table></div>
+        <div class="rl-hint" style="padding:8px 14px">Cliquez un jour pour voir le détail de ses mouvements.</div>`;
+      if(foot) foot.innerHTML = `<span>${ds.length} jour(s)</span><span>Solde final : <b style="color:${_rlSoldeCol(fin)}">${fmt(fin)}</b></span>`;
+    }
+  }
+}
+
+// Export du relevé (avec la colonne « Explication ») — respecte les filtres affichés
+function exportReleve(kind){
+  const list=_rlFiltered();
+  const head=["Date","Heure","Libellé","Catégorie","Commande / Client","Explication","Crédit (+)","Débit (−)","Solde après"];
+  const rows=list.map(m=>[m.date==="0000-00-00"?"":m.date,_hmFmt(m.heure),m.lib,((_RL_CAT[m.typeTx]||{}).lab)||m.type,m.ref||"",m.why||"",m.credit||0,m.debit||0,m.solde]);
+  if(kind==="xlsx"){
+    if(typeof XLSX==="undefined"){ alert("Module Excel non chargé — vérifiez votre connexion internet."); return; }
+    const ws=XLSX.utils.aoa_to_sheet([head,...rows]); ws["!cols"]=[{wch:11},{wch:7},{wch:44},{wch:18},{wch:26},{wch:90},{wch:12},{wch:12},{wch:14}];
+    const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,"Relevé de caisse"); XLSX.writeFile(wb,"releve_caisse_"+today()+".xlsx"); return;
+  }
+  const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+  const csv=[head,...rows].map(r=>r.map(q).join(";")).join("\n");
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["﻿"+csv],{type:"text/csv;charset=utf-8"})); a.download="releve_caisse_"+today()+".csv"; a.click();
 }
 
 // ── Suppression manuelle d'une ligne du relevé de caisse ──────
@@ -4199,40 +4493,13 @@ function renderCaisse(){
   // Historique des prélèvements
   renderHistoriquePrelevements();
 
-  // ── Relevé de caisse ──
+  // ── Relevé de caisse (interface détaillée : voir renderReleveUI) ──
   const borneFn = _caissePeriode ? (d=>new Date(d)>=borne) : null;
   const releve = buildReleve(borneFn);
   _releveActuel = releve;
-  const typeColors = {capital:"var(--gd2)",apport:"var(--cy2)",acompte:"var(--gr3)",charge:"var(--rd2)"};
-  const typeBadges = {capital:"Capital",apport:"Apport",acompte:"Client",charge:"Charge"};
-  const releveSupprimable = {apport:1,solde_depart:1,acompte:1,vente:1,charge:1,budget:1,remise:1,salaire:1,prelevement:1};
-  const tbody_r = document.getElementById("releve-table");
-  if(tbody_r){
-    tbody_r.innerHTML = releve.length ? releve.map((m,idx)=>{
-      const soldeColor = m.solde<0?"var(--rd2)":m.solde<(DB.capital*0.1)&&DB.capital>0?"var(--am2)":"var(--gr3)";
-      let delBtn = m.typeTx==="apport"?`<button class="btn-sm" onclick="openModalApport('${m.id}')" style="padding:2px 6px;font-size:10px">✎</button>`:"";
-      if(releveSupprimable[m.typeTx]) delBtn += `<button class="btn-sm" onclick="deleteReleveRow(${idx})" style="padding:2px 6px;font-size:10px;color:var(--rd2)" title="Supprimer">🗑</button>`;
-      return `<tr>
-        <td style="font-family:var(--mono);font-size:11px;color:var(--tx3)">${m.date==="0000-00-00"?"—":m.date}</td>
-        <td style="font-family:var(--mono);font-size:11px;color:var(--tx3);white-space:nowrap">${_hmFmt(m.heure)||"—"}</td>
-        <td style="font-weight:500;color:var(--tx)">${m.lib}</td>
-        <td style="font-size:11px;color:var(--tx2)">${m.ref||"—"}</td>
-        <td><span style="font-family:var(--mono);font-size:10px;color:${typeColors[m.typeTx]||"var(--tx3)"};background:var(--s3);padding:2px 6px;border-radius:4px">${typeBadges[m.typeTx]||m.type}</span></td>
-        <td style="font-family:var(--mono);font-weight:700;color:var(--gr3)">${m.credit>0?"+"+fmt(m.credit):"—"}</td>
-        <td style="font-family:var(--mono);font-weight:700;color:var(--rd2)">${m.debit>0?"−"+fmt(m.debit):"—"}</td>
-        <td style="font-family:var(--mono);font-weight:700;color:${soldeColor}">${fmt(m.solde)}</td>
-        <td style="white-space:nowrap">${delBtn}</td>
-      </tr>`;
-    }).join("") : `<tr><td colspan="9" class="empty">Aucun mouvement — ajoutez un capital dans Paramètres</td></tr>`;
-  }
-  const totalCredit = releve.reduce((s,m)=>s+m.credit,0);
-  const totalDebit  = releve.reduce((s,m)=>s+m.debit,0);
-  const soldeFinal  = releve.length ? releve[releve.length-1].solde : 0;
+  renderReleveToolbar();
+  renderReleveUI();
   const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v;};
-  set("releve-total-credit", "+"+fmt(totalCredit));
-  set("releve-total-debit",  "−"+fmt(totalDebit));
-  const sfEl=document.getElementById("releve-solde-final");
-  if(sfEl){sfEl.textContent=fmt(soldeFinal);sfEl.style.color=soldeFinal<0?"var(--rd2)":soldeFinal<(DB.capital*0.1)&&DB.capital>0?"var(--am2)":"var(--gr3)";}
 
   // ── Tableau détail commandes ──
   const tbody = document.getElementById("caisse-table");
