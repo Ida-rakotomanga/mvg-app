@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
+<meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://api.github.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'"><meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
 <title>MVG — Dashboard Stratégique v5</title>
 <meta name="theme-color" content="#070809">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1108,7 +1108,8 @@ tr:hover td{background:var(--s3);color:var(--tx)}
     <button class="btn-sm" id="caisse-btn-semaine" onclick="filtreCaisse('semaine')" style="padding:3px 9px;font-size:10px">Semaine</button>
     <button class="btn-sm" id="caisse-btn-mois"    onclick="filtreCaisse('mois')"    style="padding:3px 9px;font-size:10px">Mois</button>
     <button class="btn-sm" id="caisse-btn-annee"   onclick="filtreCaisse('annee')"   style="padding:3px 9px;font-size:10px">Année</button>
-    <button class="btn-sm gold" onclick="openModalApport()" style="margin-left:auto;padding:3px 12px;font-size:11px">+ Apport personnel</button>
+    <button class="btn-sm" onclick="openDiagnostic()" style="margin-left:auto;padding:3px 12px;font-size:11px" title="Cherche les incohérences dans les commandes et la caisse">🩺 Diagnostic</button>
+    <button class="btn-sm gold" onclick="openModalApport()" style="padding:3px 12px;font-size:11px">+ Apport personnel</button>
     <button class="btn-sm" onclick="openModalPrelevement()" style="padding:3px 12px;font-size:11px;border-color:var(--rd2);color:var(--rd2)">↓ Prélèvement</button>
   </div>
 
@@ -1281,7 +1282,7 @@ tr:hover td{background:var(--s3);color:var(--tx)}
         <div class="caisse-sub" id="caisse-sub">sur toutes les commandes non annulées</div>
         <div style="margin-top:12px;display:flex;flex-direction:column;gap:6px;font-family:var(--mono);font-size:11px">
           <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--gdm)">
-            <span style="color:var(--tx3)">Commandes soldées (livré + payé intégral)</span>
+            <span style="color:var(--tx3)">Commandes soldées (statut Soldée : livrée, reçue et payée en totalité)</span>
             <span style="color:var(--gr3);font-weight:700" id="caisse-solde">0 Ar</span>
           </div>
           <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--gdm)">
@@ -3307,6 +3308,10 @@ function initDB(){
   };
 }
 
+// Identifiant unique (horodatage + aléa) : deux appareils ne produisent jamais le même
+// Neutralise les formules Excel/CSV (=, +, -, @) dans un texte exporté (les nombres restent des nombres)
+function csvSafe(v){ return (typeof v==="string" && (/^[=+@\t\r]/.test(v) || (/^-/.test(v) && !/^-[\d\s.,]+$/.test(v)))) ? "'"+v : v; }
+function uid(p){ return p+"_"+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
 let DB = JSON.parse(localStorage.getItem(KEY)||"null")||initDB();
 if(!DB.commandes) DB.commandes=[];
 if(!DB.prix) DB.prix=[];
@@ -3358,8 +3363,19 @@ function retirerSoldeAuto(c){
   if(n){ DB._mod=Date.now(); try{ localStorage.setItem(KEY,JSON.stringify(DB)); }catch(e){} window._soldesRepares=n; }
 })();
 // Harmonisation automatique des noms déjà saisis (T-shirt, Hoodie, Sweat-shirt, Bandoulière) — au démarrage
-(function(){ let n=0; try{ n=_autoNoms(); }catch(e){} if(n){ DB._mod=Date.now(); try{ localStorage.setItem(KEY,JSON.stringify(DB)); }catch(e){} setTimeout(()=>{ try{ showToast('✓ '+n+' nom(s) de produit harmonisé(s)',5000); }catch(e){} },2000); } })();
+(function(){ let n=0, s=0; try{ n=_autoNoms(); { const rr=_autoSoldee(); s=rr.promus+rr.demotes.length; window._soldeMsg=(rr.promus?rr.promus+" commande(s) livrée(s) et payée(s) passée(s) en Soldée. ":"")+(rr.demotes.length?"⚠ "+rr.demotes.map(i=>"#"+i).join(", ")+" « Soldée » non payée(s) en totalité : repassée(s) en Livrée.":""); } }catch(e){} if(s){ DB._mod=Date.now(); try{ localStorage.setItem(KEY,JSON.stringify(DB)); }catch(e){} setTimeout(()=>{ try{ showToast(window._soldeMsg,7000); }catch(e){} },3500); } if(n){ DB._mod=Date.now(); try{ localStorage.setItem(KEY,JSON.stringify(DB)); }catch(e){} setTimeout(()=>{ try{ showToast('✓ '+n+' nom(s) de produit harmonisé(s)',5000); }catch(e){} },2000); } })();
 
+// « Soldée » = commande faite, livrée, reçue ET payée en totalité (seul statut qui garantit que tout est payé).
+// « Livrée » = livrée/reçue, payée ou non. Une commande livrée dont le paiement est complet passe donc en « Soldée ».
+function _autoSoldee(){
+  const promus=[], demotes=[]; const now=new Date(), d=localISO(now), h=now.toTimeString().slice(0,5);
+  (DB.commandes||[]).forEach(c=>{
+    const m=c.montant||0, a=c.acompte||0;
+    if(c.statut==="delivered" && m>0 && a>=m){ c.statut="soldee"; (c.historiqueStatuts=c.historiqueStatuts||[]).push({statut:"soldee",date:d,heure:h}); promus.push(c.id); }
+    else if(c.statut==="soldee" && m>0 && a<m){ c.statut="delivered"; (c.historiqueStatuts=c.historiqueStatuts||[]).push({statut:"delivered",date:d,heure:h}); demotes.push(c.id); }
+  });
+  return {promus:promus.length, demotes};
+}
 // ═══════════════ RECHERCHE INTELLIGENTE ═══════════════
 // Insensible aux accents/majuscules, accepte un début de mot (« uni » → UNICEF), plusieurs mots (tous requis),
 // « tshirt » = « t-shirt », et tolère une faute de frappe (1 lettre) à partir de 4 lettres.
@@ -3494,7 +3510,9 @@ function suggestMatieres(){
   box.innerHTML=`<div class="alert info" style="margin:8px 0"><span style="font-size:14px">✨</span><div><strong>Matériaux et prix préremplis</strong> ${from?"d'après « "+_rlEsc(from)+" » (produit le plus proche)":"(modèle standard — prix à saisir)"}. Vous pouvez tout modifier ci-dessous.</div></div>`;
 }
 
-function save(){ try{ _autoNoms(); }catch(e){} DB._mod=Date.now(); localStorage.setItem(KEY,JSON.stringify(DB)); refreshAll(); if(window.MVGSync) MVGSync.changed(); }
+// N° de commande suivant : jamais un numéro déjà utilisé (même après fusion de deux appareils)
+function nextFreeCmdId(){ const used=new Set((DB.commandes||[]).map(c=>String(c.id))); let n=Math.max(DB.nextCmdId||1,1); while(used.has(String(n))) n++; DB.nextCmdId=n+1; return String(n); }
+function save(){ try{ _autoNoms(); const rr=_autoSoldee(); if(rr.promus||rr.demotes.length) setTimeout(()=>{ try{ showToast(rr.demotes.length ? "⚠ "+rr.demotes.map(i=>"#"+i).join(", ")+" repassée(s) en Livrée : paiement incomplet" : "✓ "+rr.promus+" commande(s) livrée(s) et payée(s) passée(s) en Soldée",5000); }catch(e){} },200); }catch(e){} DB._mod=Date.now(); localStorage.setItem(KEY,JSON.stringify(DB)); refreshAll(); if(window.MVGSync) MVGSync.changed(); }
 
 // Total des contributions enveloppes (% marge brute, commandes soldées, accumulé)
 // -> représente l'argent "mis de côté" pour les charges fixes, déduit de la caisse disponible
@@ -3504,36 +3522,11 @@ function getTotalContribEnveloppes(){
     .reduce((s,env)=>s+calcContribEnv(env,null), 0);
 }
 
-function getCaisse(){
-  const capital       = DB.capital||0;
-  const apports       = (DB.apports||[]).reduce((s,a)=>s+(a.montant||0),0);
-  const acomptes      = DB.commandes.filter(c=>c.statut!=="cancelled").reduce((s,c)=>s+(c.acompte||0),0);
-  const ventesDir     = (DB.ventesDirectes||[]).reduce((s,v)=>s+(v.total||0),0);
-  const charges       = (DB.charges||[]).reduce((s,c)=>s+(c.montant||0),0);
-  const budgetSorties = getTotalBudgetSorties();
-  const contribEnv    = getTotalContribEnveloppes();
-  // Soldes de départ mensuels (ajout au fil des mois)
-  const soldesDepart  = (DB.soldesDepart||[]).reduce((s,sd)=>s+(sd.montant||0),0);
-  // Versements salaires (hebdo + avances avec déduction)
-  const salairesSorties = (DB.employes||[]).reduce((s,emp)=>{
-    return s + (emp.versements||[]).filter(v=>v.type!=="avance_sansdeduction").reduce((ss,v)=>ss+(v.montant||0),0);
-  }, 0);
-  // Remises fournisseur (crédit caisse — réduction coût reçue)
-  const remisesFournisseur = DB.commandes.reduce((s,c)=>s+(c.totalRemises||0),0);
-  const entrees       = capital + apports + acomptes + ventesDir + soldesDepart + remisesFournisseur;
-  const prelevementsSorties = (DB.prelevements||[]).reduce((s,p)=>s+(p.montant||0),0);
-  const sorties       = charges + budgetSorties + contribEnv + salairesSorties + prelevementsSorties;
-  const nette         = entrees - sorties;
-  const seuil         = capital * 0.10;
-  const alerte        = nette < 0 ? "rouge" : (capital > 0 && nette < seuil ? "orange" : "vert");
-  return { capital, apports, acomptes, ventesDir, soldesDepart, charges, budgetSorties, contribEnv, salairesSorties, prelevementsSorties, entrees, sorties, nette, alerte };
-}
-
 // ── Marge nette : CA soldées - coûts production - charges MVG ──
 function getMargeNette(moisKey){
   // Commandes soldées (100% payées)
   const soldees = DB.commandes.filter(c=>
-    (c.statut==="soldee" || (c.statut==="delivered" && (c.acompte||0)>=(c.montant||0))) &&
+    c.statut==="soldee" &&
     (!moisKey || (c.date||"").startsWith(moisKey))
   );
 
@@ -3646,8 +3639,11 @@ function refreshAll(){
 
 // ═══════════════ UTILS ═══════════════
 const fmt = n => Math.round(n).toLocaleString("fr-FR")+"\u00a0Ar";
-const today = () => new Date().toISOString().split("T")[0];
-const monthKey = () => new Date().toISOString().slice(0,7);
+function _p2(n){ return String(n).padStart(2,"0"); }
+function localISO(d){ d=d||new Date(); return d.getFullYear()+"-"+_p2(d.getMonth()+1)+"-"+_p2(d.getDate()); }   // date LOCALE (Madagascar UTC+3), pas UTC
+function localISO16(d){ d=d||new Date(); return localISO(d)+"T"+_p2(d.getHours())+":"+_p2(d.getMinutes()); }
+const today = () => localISO();
+const monthKey = () => localISO().slice(0,7);
 const MOIS = ["Janvier","Février","Mars","Avril","Mai","Juin","Juillet","Août","Septembre","Octobre","Novembre","Décembre"];
 const JOURS = ["Dim","Lun","Mar","Mer","Jeu","Ven","Sam"];
 function getScore(){ const a=[...DB.tasks,...DB.customTasks]; return a.length?Math.round(a.filter(t=>t.done).length/a.length*100):0; }
@@ -4004,8 +4000,8 @@ function renderAccueil(){
   ;(DB.enveloppes||[]).filter(env=>env.typeEnv!=="moe_auto"&&(env.objectif||0)>0).forEach(env=>{
     const accum = calcContribEnv(env,null);
     const pct   = Math.round(accum/(env.objectif)*100);
-    if(pct>=100) alerts.push({t:"ok",ic:"✅",title:"Enveloppe "+env.nom+" atteinte !",txt:fmt(accum)+" accumulés — objectif "+fmt(env.objectif)+" couvert."});
-    else if(pct>=80) alerts.push({t:"warn",ic:"◎",title:"Enveloppe "+env.nom+" à "+pct+"%",txt:"Encore "+fmt(env.objectif-accum)+" à accumuler."});
+    if(pct>=100) alerts.push({t:"ok",ic:"✅",title:"Enveloppe "+_rlEsc(env.nom)+" atteinte !",txt:fmt(accum)+" accumulés — objectif "+fmt(env.objectif)+" couvert."});
+    else if(pct>=80) alerts.push({t:"warn",ic:"◎",title:"Enveloppe "+_rlEsc(env.nom)+" à "+pct+"%",txt:"Encore "+fmt(env.objectif-accum)+" à accumuler."});
   });
   if((kpi.commandes||0)>=g.commandes) alerts.push({t:"ok",ic:"✦",title:"Objectif commandes atteint !",txt:kpi.commandes+" commandes ce mois."});
   if(!alerts.length) alerts.push({t:"gold",ic:"○",title:"Tout est en ordre",txt:"Configurez vos objectifs dans Paramètres pour activer les alertes."});
@@ -4022,7 +4018,7 @@ function renderAccueil(){
       <div style="flex:1">
         <div style="display:flex;align-items:center;gap:5px">
           <span style="font-family:var(--mono);font-size:10px;color:${col.bg};font-weight:700">#${c.id}</span>
-          <span style="font-size:12px;font-weight:500;color:var(--tx)">${c.client}</span>
+          <span style="font-size:12px;font-weight:500;color:var(--tx)">${_rlEsc(c.client)}</span>
         </div>
         <div style="font-size:11px;color:var(--tx3)">${(c.articles||"").slice(0,40)}</div>
       </div>
@@ -4124,7 +4120,7 @@ function savePrelevement(){
     const idx = DB.prelevements.findIndex(x=>x.id===editId);
     if(idx>=0) DB.prelevements[idx] = {id:editId, montant, date, motif, heure:DB.prelevements[idx].heure};
   } else {
-    DB.prelevements.push({id:"prel_"+Date.now(), montant, date, motif, heure:_hmNow()});
+    DB.prelevements.push({id:uid("prel"), montant, date, motif, heure:_hmNow()});
   }
   save();
   closeModal("modal-prelevement");
@@ -4153,7 +4149,7 @@ function renderHistoriquePrelevements(){
   el.innerHTML = prelevements.map(p=>`
     <div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--br);font-size:12px">
       <span style="font-family:var(--mono);color:var(--tx3);font-size:10px;white-space:nowrap">${p.date}</span>
-      <span style="flex:1;color:var(--tx)">${p.motif||"Prélèvement dirigeant"}</span>
+      <span style="flex:1;color:var(--tx)">${_rlEsc(p.motif||"Prélèvement dirigeant")}</span>
       <span style="font-family:var(--mono);font-weight:700;color:var(--rd2)">− ${fmt(p.montant)} Ar</span>
       <button onclick="openModalPrelevement('${p.id}')" style="background:none;border:none;color:var(--tx3);cursor:pointer;font-size:12px" title="Modifier">✎</button>
     </div>`).join("");
@@ -4186,7 +4182,7 @@ function saveApport(){
   const montant = parseFloat(document.getElementById("apport-montant").value)||0;
   const date    = document.getElementById("apport-date").value;
   if(!montant||montant<=0||!date){ alert("Montant et date obligatoires."); return; }
-  const a = { id: editId||"ap_"+Date.now(), montant, date,
+  const a = { id: editId||uid("ap"), montant, date,
     desc: document.getElementById("apport-desc").value.trim()||"Apport personnel" };
   if(!DB.apports) DB.apports=[];
   if(editId){ const idx=DB.apports.findIndex(x=>x.id===editId); if(idx>=0){ a.heure=DB.apports[idx].heure; DB.apports[idx]=a; } }
@@ -4205,6 +4201,29 @@ function deleteApport(){
 function _hmNow(){ return new Date().toTimeString().slice(0,5); } // « HH:MM »
 function _hmFmt(h){ return /^\d{1,2}:\d{2}/.test(h||"") ? String(h).slice(0,5).replace(/^(\d):/,"0$1:") : ""; }
 function _refCmd(c){ return c ? "#"+c.id+" · "+(c.client||"Client") : ""; }
+// ── Mises de côté « enveloppes » : calculées au PRORATA de chaque encaissement ──
+// Pour chaque Ar encaissé sur une commande, on met de côté la part (marge × % enveloppe) / prix de la commande.
+// Le total final est identique à l'ancienne règle (au statut Soldée), mais la réserve suit l'argent réellement reçu.
+function pctEnvCmd(c, env){
+  if(c.lignes && c.lignes.length && c.lignes[0].prixId){
+    const prod=(DB.prix||[]).find(p=>p.id===c.lignes[0].prixId);
+    if(prod && prod.enveloppesPct && prod.enveloppesPct[env.id]!==undefined) return prod.enveloppesPct[env.id];
+  }
+  return env.pct||0;
+}
+function versementsCmd(c){
+  if(c.versements && c.versements.length) return c.versements;
+  return (c.acompte||0)>0 ? [{id:null,montant:c.acompte,date:c.date||"",heure:""}] : [];
+}
+// Retourne, pour chaque versement (même index), la part mise de côté pour cette enveloppe.
+function reserveParVersement(c, env){
+  const ca=c.montant||0; if(ca<=0) return [];
+  const base=Math.max(0,ca-(c.coutTotal||0)), pct=pctEnvCmd(c,env), facteur=c.prodType==="externe"?0.5:1;
+  const k=base*pct*facteur/100/ca; let cum=0, prev=0; const out=[];
+  versementsCmd(c).forEach((v,idx)=>{ cum+=v.montant||0; const cur=Math.round(Math.max(0,Math.min(cum,ca))*k); out[idx]={montant:cur-prev,pct,base,ca,facteur,cum}; prev=cur; });
+  return out;
+}
+
 function buildReleve(borneFn){
   const mouvements = [];
   const sg = n => (n>=0?"+":"−")+fmt(Math.abs(n));
@@ -4216,33 +4235,37 @@ function buildReleve(borneFn){
     try{ const t=getBudgetTotaux(c); if(t && t.totalPrevu>0) s = " Budget d'achats de cette commande : "+fmt(t.totalPaye)+" payés sur "+fmt(t.totalPrevu)+" prévus."; }catch(e){}
     return (_bi[c.id]=s);
   };
-  const soldees = DB.commandes.filter(c=>c.statut==="soldee"||(c.statut==="delivered"&&(c.acompte||0)>=(c.montant||0)));
+  const envsPct = (DB.enveloppes||[]).filter(env=>env.typeEnv!=="moe_auto");
 
-  // ── Mises de côté "enveloppes" (calculées quand une commande est soldée) ──
-  const envMv = []; const envByCmd = {};
-  ;(DB.enveloppes||[]).filter(env=>env.typeEnv!=="moe_auto").forEach(env=>{
-    soldees.forEach(c=>{
-      const ca   = c.montant||0;
-      const cout = c.coutTotal||0;
-      const base = Math.max(0, ca-cout);
-      let pctProduit = null;
-      if(c.lignes && c.lignes.length>0 && c.lignes[0].prixId){
-        const prod=(DB.prix||[]).find(p=>p.id===c.lignes[0].prixId);
-        if(prod && prod.enveloppesPct && prod.enveloppesPct[env.id]!==undefined) pctProduit=prod.enveloppesPct[env.id];
-      }
-      const pct = pctProduit!==null ? pctProduit : (env.pct||0);
-      const contrib = Math.round(base*pct/100);
-      if(contrib<=0) return;
-      envByCmd[c.id] = (envByCmd[c.id]||0)+contrib;
-      // Date/heure = dernier versement de la commande (= moment où elle est soldée), pour que le solde se lise dans l'ordre
-      let dEnv = c.date||"", hEnv = "";
-      (c.versements||[]).forEach(v=>{ const k=(v.date||"")+" "+_hmFmt(v.heure); if(k>(dEnv+" "+hEnv)){ dEnv=v.date||dEnv; hEnv=v.heure||""; } });
-      const calc = ["Prix de la commande : "+fmt(ca), "− Coût de production : "+fmt(cout), "= Marge brute : "+fmt(base), "× "+pct+" % = "+fmt(contrib)];
-      let why = "Commande #"+c.id+" ("+(c.client||"Client")+") soldée → "+pct+" % de sa marge brute (soit "+fmt(base)+") est mis de côté pour l'enveloppe « "+env.nom+" ». "
-        + "Ce n'est pas une dépense : l'argent reste chez vous mais il est réservé (charges fixes, etc.). Le calcul porte sur toute la commande ("+fmt(ca)+"), pas seulement sur le dernier versement.";
-      if(!cout) why += " ⚠ Aucun coût de production n'est renseigné sur cette commande : la réserve est calculée sur le prix entier.";
-      envMv.push({date:dEnv,heure:hEnv,ord:1,lib:"Mise de côté enveloppe — "+env.nom+" ("+pct+"%) — #"+c.id,type:"Réservation enveloppe",credit:0,debit:contrib,id:c.id+"_env_"+env.id,typeTx:"enveloppe",cmdId:c.id,ref:_refCmd(c),why,calc,reel:false,envNom:env.nom});
+  // ── Mises de côté (commandes : une ligne par versement ; ventes directes : une ligne par vente) ──
+  const envMv = []; const envByVers = {};
+  DB.commandes.filter(c=>c.statut!=="cancelled").forEach(c=>{
+    const vs = versementsCmd(c); if(!vs.length || !envsPct.length) return;
+    const res = envsPct.map(env=>({env, r:reserveParVersement(c,env)}));
+    vs.forEach((v,idx)=>{
+      const parts = res.map(x=>({env:x.env, m:(x.r[idx]||{}).montant||0, pct:(x.r[idx]||{}).pct, info:x.r[idx]})).filter(p=>p.m!==0);
+      const t = parts.reduce((s,p)=>s+p.m,0); if(!t) return;
+      envByVers[c.id+"|"+idx] = t;
+      const i0 = parts[0].info, part = i0.ca>0 ? i0.base/i0.ca*100 : 0;
+      const calc = ["Marge de la commande : "+fmt(i0.ca)+" − "+fmt(i0.ca-i0.base)+" (coût) = "+fmt(i0.base)+" soit "+Math.round(part*10)/10+" % du prix"]
+        .concat(parts.map(p=>"Enveloppe « "+p.env.nom+" » ("+p.pct+" % de la marge"+(i0.facteur<1?", ×0,5 production externe":"")+") : "+sg(-p.m).replace("−","−")+" sur ce versement"));
+      calc.push("Total mis de côté sur ce versement : "+fmt(t));
+      let why = "Part de ce versement ("+fmt(v.montant||0)+" sur "+fmt(c.montant||0)+") réservée aux enveloppes : la marge de la commande #"+c.id+" ("+(c.client||"Client")+") est mise de côté au prorata de ce qui est encaissé. "
+        + "Ce n'est pas une dépense : l'argent reste chez vous mais il est réservé (charges fixes, etc.).";
+      if(!(c.coutTotal||0)) why += " ⚠ Aucun coût de production n'est renseigné sur cette commande : la réserve est calculée sur le prix entier.";
+      envMv.push({date:v.date||c.date||"",heure:v.heure,ord:1,lib:"Mise de côté enveloppes — #"+c.id+(parts.length>1?" ("+parts.length+" enveloppes)":" — "+parts[0].env.nom),type:"Réservation enveloppe",credit:Math.max(0,-t),debit:Math.max(0,t),id:c.id+"_env_"+idx,typeTx:"enveloppe",cmdId:c.id,ref:_refCmd(c),why,calc,reel:false});
     });
+  });
+  (DB.ventesDirectes||[]).forEach(v=>{
+    const base = Math.max(0, v.margeBrute!==undefined ? v.margeBrute : (v.total||0)); if(base<=0) return;
+    const parts = envsPct.map(env=>{
+      let pct=null; if(v.prixId){ const prod=(DB.prix||[]).find(p=>p.id===v.prixId); if(prod&&prod.enveloppesPct&&prod.enveloppesPct[env.id]!==undefined) pct=prod.enveloppesPct[env.id]; }
+      if(pct===null) pct=env.pct||0; return {env,pct,m:Math.round(base*pct/100)};
+    }).filter(p=>p.m>0);
+    const t=parts.reduce((s,p)=>s+p.m,0); if(!t) return;
+    envMv.push({date:v.date||"",heure:v.heure,ord:1,lib:"Mise de côté enveloppes — vente directe « "+(v.article||"")+" »",type:"Réservation enveloppe",credit:0,debit:t,id:"venv_"+v.id,typeTx:"enveloppe",ref:(v.client||v.clientNom||""),reel:false,
+      why:"Vente directe encaissée : "+fmt(base)+" de marge brute, dont une part est mise de côté pour les enveloppes. Ce n'est pas une dépense : l'argent reste chez vous mais il est réservé.",
+      calc:["Marge brute de la vente : "+fmt(base)].concat(parts.map(p=>"Enveloppe « "+p.env.nom+" » ("+p.pct+" %) : −"+fmt(p.m)))});
   });
 
   // Capital (entrée de base)
@@ -4260,32 +4283,36 @@ function buildReleve(borneFn){
     mouvements.push({date:sd.mois+"-01",lib:"Solde d'ouverture — "+(sd.note||sd.mois),type:"Solde d'ouverture",credit:sd.montant||0,debit:0,id:"sd_"+sd.mois,typeTx:"solde_depart",mois:sd.mois,
       why:"Montant reporté en début de mois "+sd.mois+" et ajouté à la caisse."});
   });
-  // Versements clients (acomptes/soldes) — historisés et horodatés
+  // Versements clients (acomptes/soldes/corrections) — historisés et horodatés
   DB.commandes.filter(c=>c.statut!=="cancelled").forEach(c=>{
     if(c.versements && c.versements.length){
-      const labels = {acompte_initial:"Acompte",versement_manuel:"Versement",solde_auto_soldee:"Solde (mise en Soldée)"};
+      const labels = {acompte_initial:"Acompte",versement_manuel:"Versement",solde_auto_soldee:"Solde (mise en Soldée)",correction:"Correction / remboursement"};
       let cum = 0;
-      c.versements.forEach(v=>{
+      c.versements.forEach((v,idx)=>{
         const lbl = labels[v.type]||"Versement";
-        cum += v.montant||0;
+        const mt = v.montant||0;
+        cum += mt;
         const reste = Math.max(0,(c.montant||0)-cum);
         const nom = c.client||"Le client";
         let why = v.type==="acompte_initial" ? nom+" a versé un acompte pour la commande #"+c.id+"."
           : v.type==="solde_auto_soldee" ? "Le reste de la commande #"+c.id+" a été encaissé au passage en « Soldée » : "+nom+" a fini de payer."
+          : v.type==="correction" ? "Correction ou remboursement sur la commande #"+c.id+" : "+fmt(Math.abs(mt))+" "+(mt<0?"rendus à "+nom+" (ou saisie corrigée à la baisse)":"ajoutés")+"."
           : nom+" a versé une somme sur la commande #"+c.id+".";
         why += reste>0 ? " Total encaissé : "+fmt(cum)+" sur "+fmt(c.montant||0)+" — reste "+fmt(reste)+" à encaisser."
                        : " Commande entièrement payée ("+fmt(c.montant||0)+").";
         const calc = ["Prix de la commande : "+fmt(c.montant||0), "Déjà encaissé (avec ce versement) : "+fmt(cum), "Reste à encaisser : "+fmt(reste)];
-        if(reste===0 && envByCmd[c.id]){
-          why += " ⚠ Effet secondaire : une commande soldée met "+fmt(envByCmd[c.id])+" de côté dans les enveloppes (ligne « Mise de côté » juste après) → effet net de ce versement sur la caisse : "+sg((v.montant||0)-envByCmd[c.id])+".";
-          calc.push("Versement : +"+fmt(v.montant||0)+"  |  Mises de côté déclenchées : −"+fmt(envByCmd[c.id])+"  |  Net : "+sg((v.montant||0)-envByCmd[c.id]));
+        const t = envByVers[c.id+"|"+idx]||0;
+        if(t){
+          why += " Une part de "+fmt(Math.abs(t))+" est "+(t>0?"mise de côté pour les":"libérée des")+" enveloppes (ligne « Mise de côté » juste après) → effet net : "+sg(mt-t)+".";
+          calc.push("Versement : "+sg(mt)+"  |  Mise de côté : "+sg(-t)+"  |  Net : "+sg(mt-t));
         }
-        mouvements.push({date:v.date||c.date||"",heure:v.heure,lib:lbl+" #"+c.id+" — "+c.client,type:"Versement client",credit:v.montant||0,debit:0,id:v.id,typeTx:"acompte",cmdId:c.id,ref:_refCmd(c),why,calc,reel:true});
+        mouvements.push({date:v.date||c.date||"",heure:v.heure,lib:lbl+" #"+c.id+" — "+c.client,type:mt<0?"Remboursement client":"Versement client",credit:Math.max(0,mt),debit:Math.max(0,-mt),id:v.id,typeTx:"acompte",cmdId:c.id,ref:_refCmd(c),why,calc,reel:true});
       });
     } else if((c.acompte||0)>0){
       // Compatibilité — commandes créées avant l'historique des versements
+      const t = envByVers[c.id+"|0"]||0;
       mouvements.push({date:c.date||"",lib:"Acompte #"+c.id+" — "+c.client,type:"Acompte client",credit:c.acompte||0,debit:0,id:null,typeTx:"acompte",cmdId:c.id,ref:_refCmd(c),
-        why:(c.client||"Le client")+" a versé "+fmt(c.acompte||0)+" sur la commande #"+c.id+" (ancien enregistrement, sans heure)."});
+        why:(c.client||"Le client")+" a versé "+fmt(c.acompte||0)+" sur la commande #"+c.id+" (ancien enregistrement, sans heure)."+(t?" Une part de "+fmt(t)+" est mise de côté pour les enveloppes (ligne suivante).":"")});
     }
   });
   // Ventes directes (entrées)
@@ -4316,10 +4343,10 @@ function buildReleve(borneFn){
   ;(DB.employes||[]).forEach(emp=>{
     (emp.versements||[]).forEach(v=>{
       const lib = v.type==="hebdo"
-        ? `Versement hebdo — ${emp.nom}`
+        ? `Versement hebdo — ${_rlEsc(emp.nom)}`
         : v.type==="avance_sansdeduction"
-          ? `Avance salaire (sans déduction) — ${emp.nom}`
-          : `Avance salaire — ${emp.nom}`;
+          ? `Avance salaire (sans déduction) — ${_rlEsc(emp.nom)}`
+          : `Avance salaire — ${_rlEsc(emp.nom)}`;
       const why = v.type==="hebdo" ? "Paiement du salaire de la semaine à "+emp.nom+"."
         : v.type==="avance_sansdeduction" ? "Avance versée à "+emp.nom+", non déduite de son salaire."
         : "Avance versée à "+emp.nom+", elle sera déduite de son prochain salaire.";
@@ -4346,6 +4373,22 @@ function buildReleve(borneFn){
   vis.ouverture = vis.length ? vis[0].avant : solde;
   return vis;
 }
+
+// ── Caisse : UNE seule source de vérité = le relevé (plus de second calcul qui diverge) ──
+function getCaisse(){
+  const rel = buildReleve(null);
+  const cr = {}, db = {};
+  rel.forEach(m=>{ cr[m.typeTx]=(cr[m.typeTx]||0)+m.credit; db[m.typeTx]=(db[m.typeTx]||0)+m.debit; });
+  const capital = DB.capital||0;
+  const entrees = rel.reduce((s,m)=>s+m.credit,0), sorties = rel.reduce((s,m)=>s+m.debit,0);
+  const nette = rel.length ? rel[rel.length-1].solde : 0;
+  const seuil = capital*0.10;
+  const alerte = nette<0 ? "rouge" : (capital>0 && nette<seuil ? "orange" : "vert");
+  return { capital, apports:cr.apport||0, acomptes:(cr.acompte||0)-(db.acompte||0), ventesDir:cr.vente||0, soldesDepart:cr.solde_depart||0, remises:cr.remise||0,
+    charges:db.charge||0, budgetSorties:db.budget||0, contribEnv:(db.enveloppe||0)-(cr.enveloppe||0), salairesSorties:db.salaire||0, prelevementsSorties:db.prelevement||0,
+    entrees, sorties, nette, alerte };
+}
+
 
 // ═══════════════ RELEVÉ DE CAISSE — interface détaillée (micro + macro) ═══════════════
 const _RL_CAT = {
@@ -4463,9 +4506,10 @@ function renderReleveUI(){
       if(open){
         const lines=(m.calc||[]).map(x=>`<li>${_rlEsc(x)}</li>`).join("");
         let acts="";
+        if(m.typeTx==="acompte"&&m.id) acts += `<button class="btn-sm" onclick="event.stopPropagation();rlCorrigerVersement(${m._i})">✎ Corriger le montant</button> `;
         if(m.cmdId!=null) acts += `<button class="btn-sm" onclick="event.stopPropagation();rlOpenCmd('${_rlEsc(m.cmdId)}')">Ouvrir la commande #${_rlEsc(m.cmdId)}</button> <button class="btn-sm" onclick="event.stopPropagation();rlSet('cmd','${_rlEsc(m.cmdId)}')">Tous les mouvements de #${_rlEsc(m.cmdId)}</button> `;
         acts += `<button class="btn-sm" onclick="event.stopPropagation();rlSet('day','${_rlEsc(m.date)}')">Toute la journée du ${_rlDate(m.date)}</button>`;
-        if(m.typeTx==="enveloppe") acts += `<div class="rl-hint">Pour annuler cette mise de côté : changer le statut de la commande (hors « Soldée »), ou modifier le % de l'enveloppe (section Enveloppes / Prix &amp; Marges).</div>`;
+        if(m.typeTx==="enveloppe") acts += `<div class="rl-hint">Cette mise de côté suit le versement : pour l'annuler, corrigez ou supprimez ce versement, ou modifiez le % de l'enveloppe (section Enveloppes / Prix &amp; Marges).</div>`;
         h += `<tr class="rl-detail"><td colspan="8"><div class="rl-dbox">
           <div class="rl-dgrid"><div><span>Solde avant</span><b>${fmt(m.avant)}</b></div><div><span>Effet sur la caisse</span><b style="color:${m.credit>0?"var(--gr3)":"var(--rd2)"}">${effet}</b></div><div><span>Solde après</span><b style="color:${_rlSoldeCol(m.solde)}">${fmt(m.solde)}</b></div></div>
           <p>${_rlEsc(m.why||"")}</p>${lines?`<ul>${lines}</ul>`:""}<div class="rl-acts">${acts}</div></div></td></tr>`;
@@ -4511,11 +4555,80 @@ function renderReleveUI(){
   }
 }
 
+// Corriger le montant d'un versement client (sans supprimer la ligne) — tracé dans la commande
+function rlCorrigerVersement(i){
+  const m=(_releveActuel||[])[i]; if(!m||m.typeTx!=="acompte"||!m.id) return;
+  const c=DB.commandes.find(x=>String(x.id)===String(m.cmdId)); const v=c&&(c.versements||[]).find(x=>x.id===m.id); if(!v) return;
+  const ancien=v.montant||0;
+  const rep=prompt("Montant correct de ce versement (actuellement "+ancien+" Ar).\nMettez 0 pour l'annuler.", String(ancien));
+  if(rep===null) return;
+  const nv=parseFloat(String(rep).replace(/\s/g,"").replace(",","."));
+  if(isNaN(nv)||nv<0){ alert("Montant invalide."); return; }
+  if(nv===ancien) return;
+  if(!confirm("Versement #"+c.id+" : "+fmt(ancien)+" → "+fmt(nv)+"\nLa caisse changera de "+_rlSg(nv-ancien)+".\n\nConfirmer ?")) return;
+  v.corrige=(v.corrige||[]).concat([{ancien,date:today(),heure:_hmNow()}]);
+  v.montant=nv;
+  if(nv===0) c.versements=c.versements.filter(x=>x!==v);
+  c.acompte=c.versements.reduce((s,x)=>s+(x.montant||0),0);
+  save(); renderCaisse(); showToast("✓ Versement corrigé");
+}
+
+// ═══════════════ DIAGNOSTIC DE COHÉRENCE ═══════════════
+function diagnosticCoherence(){
+  const R=[]; const add=(niv,titre,detail,fix)=>R.push({niv,titre,detail,fix});
+  const cm=(DB.commandes||[]).filter(c=>c.statut!=="cancelled");
+  const sumV=c=>(c.versements||[]).reduce((s,v)=>s+(v.montant||0),0);
+  let l=cm.filter(c=>c.statut==="soldee"&&(c.montant||0)>0&&(c.acompte||0)<(c.montant||0));
+  if(l.length) add("rouge","Commandes « Soldée » pas payées en totalité",l.map(c=>"#"+c.id+" "+c.client+" ("+fmt(c.acompte||0)+" / "+fmt(c.montant||0)+")").join(" · "),"soldee");
+  l=cm.filter(c=>(c.versements||[]).length&&Math.round(sumV(c))!==Math.round(c.acompte||0));
+  if(l.length) add("rouge","Acompte ≠ somme des versements",l.map(c=>"#"+c.id+" "+c.client+" (champ : "+fmt(c.acompte||0)+" · versements : "+fmt(sumV(c))+")").join(" · "),"acompte");
+  l=cm.filter(c=>(c.montant||0)>0&&Math.round(sumV(c))>Math.round(c.montant||0));
+  if(l.length) add("orange","Versements supérieurs au prix de la commande",l.map(c=>"#"+c.id+" "+c.client+" ("+fmt(sumV(c))+" > "+fmt(c.montant)+")").join(" · "));
+  l=cm.filter(c=>c.statut==="delivered"&&(c.montant||0)>0&&(c.acompte||0)>=(c.montant||0));
+  if(l.length) add("orange","Livrées et payées en totalité mais pas « Soldée »",l.map(c=>"#"+c.id+" "+c.client).join(" · "),"soldee2");
+  l=cm.filter(c=>!(c.coutTotal>0)&&(c.montant||0)>0);
+  if(l.length) add("orange","Coût de production vide (la mise de côté est calculée sur le prix entier)",l.map(c=>"#"+c.id+" "+c.client).join(" · "));
+  l=cm.filter(c=>!(c.client||"").trim()||(c.client==="Client"));
+  if(l.length) add("jaune","Commandes sans nom de client précis",l.map(c=>"#"+c.id).join(" · "));
+  const rel=buildReleve(null);
+  const sd=rel.filter(m=>!m.date);
+  if(sd.length) add("orange","Mouvements sans date",sd.slice(0,8).map(m=>m.lib).join(" · "));
+  let neg=[]; try{ neg=((DB.stock&&DB.stock.items)||[]).filter(i=>getQtyActuelle(i.id)<0).map(i=>i.nom); }catch(e){}
+  if(neg.length) add("orange","Stock négatif",neg.join(" · "));
+  const soldeRel=rel.length?rel[rel.length-1].solde:0, gc=getCaisse().nette;
+  if(Math.round(soldeRel)!==Math.round(gc)) add("rouge","Solde du relevé ≠ caisse des tableaux de bord",fmt(soldeRel)+" ≠ "+fmt(gc));
+  return R;
+}
+function diagnosticCorriger(code){
+  let n=0;
+  if(code==="acompte"){ DB.commandes.forEach(c=>{ if((c.versements||[]).length){ const s=c.versements.reduce((a,v)=>a+(v.montant||0),0); if(Math.round(s)!==Math.round(c.acompte||0)){ c.acompte=s; n++; } } }); }
+  if(code==="soldee"||code==="soldee2"){ const r=_autoSoldee(); n=r.promus+r.demotes.length; }
+  if(n){ save(); showToast("✓ "+n+" commande(s) corrigée(s)"); }
+  openDiagnostic();
+}
+function openDiagnostic(){
+  let o=document.getElementById("dg-ov");
+  if(!o){
+    const st=document.createElement("style");
+    st.textContent=".dg-ov{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:none;justify-content:center;align-items:flex-start;padding:6vh 12px}.dg-box{background:var(--s2);border:1px solid var(--gdm);border-radius:var(--r12);width:640px;max-width:100%;max-height:86vh;overflow:auto;padding:16px 18px}.dg-box h3{font-family:var(--serif);color:var(--gd2);margin-bottom:10px}.dg-it{border-left:3px solid var(--c);background:var(--s3);border-radius:var(--r8);padding:8px 12px;margin-bottom:8px;font-size:12px;color:var(--tx2)}.dg-it b{color:var(--tx);display:block;margin-bottom:3px}";
+    document.head.appendChild(st);
+    o=document.createElement("div"); o.id="dg-ov"; o.className="dg-ov";
+    o.addEventListener("click",e=>{ if(e.target===o) o.style.display="none"; });
+    document.body.appendChild(o);
+  }
+  const R=diagnosticCoherence(), col={rouge:"var(--rd2)",orange:"var(--am2)",jaune:"var(--tx3)"};
+  o.innerHTML=`<div class="dg-box"><h3>🩺 Diagnostic de cohérence</h3>`+
+    (R.length ? R.map(r=>`<div class="dg-it" style="--c:${col[r.niv]}"><b>${_rlEsc(r.titre)}</b>${_rlEsc(r.detail)}${r.fix?`<div style="margin-top:6px"><button class="btn-sm gold" onclick="diagnosticCorriger('${r.fix}')">Corriger automatiquement</button></div>`:""}</div>`).join("")
+      : `<div class="alert ok"><span style="font-size:14px">✓</span><div><strong>Tout est cohérent</strong>Aucune anomalie détectée.</div></div>`)+
+    `<div style="text-align:right;margin-top:8px"><button class="btn-sm" onclick="document.getElementById('dg-ov').style.display='none'">Fermer</button></div></div>`;
+  o.style.display="flex";
+}
+
 // Export du relevé (avec la colonne « Explication ») — respecte les filtres affichés
 function exportReleve(kind){
   const list=_rlFiltered();
   const head=["Date","Heure","Libellé","Catégorie","Commande / Client","Explication","Crédit (+)","Débit (−)","Solde après"];
-  const rows=list.map(m=>[m.date==="0000-00-00"?"":m.date,_hmFmt(m.heure),m.lib,((_RL_CAT[m.typeTx]||{}).lab)||m.type,m.ref||"",m.why||"",m.credit||0,m.debit||0,m.solde]);
+  const rows=list.map(m=>[m.date==="0000-00-00"?"":m.date,_hmFmt(m.heure),csvSafe(m.lib),((_RL_CAT[m.typeTx]||{}).lab)||m.type,csvSafe(m.ref||""),csvSafe(m.why||""),m.credit||0,m.debit||0,m.solde]);
   if(kind==="xlsx"){
     if(typeof XLSX==="undefined"){ alert("Module Excel non chargé — vérifiez votre connexion internet."); return; }
     const ws=XLSX.utils.aoa_to_sheet([head,...rows]); ws["!cols"]=[{wch:11},{wch:7},{wch:44},{wch:18},{wch:26},{wch:90},{wch:12},{wch:12},{wch:14}];
@@ -4684,7 +4797,7 @@ function renderCaisse(){
       const paiementBadge=solde?`<span class="tag green">✓ Soldé</span>`:partiel?`<span class="tag amber">${pct}% versé</span>`:`<span class="tag gray">Non payé</span>`;
       return `<tr style="${solde?"opacity:.7":""}">
         <td style="font-family:var(--mono);color:var(--gd2);font-weight:700">#${c.id}</td>
-        <td><div style="font-weight:500;color:var(--tx)">${c.client}</div><div style="font-size:10px;color:var(--tx3)">${c.phone||""}</div></td>
+        <td><div style="font-weight:500;color:var(--tx)">${_rlEsc(c.client)}</div><div style="font-size:10px;color:var(--tx3)">${_rlEsc(c.phone||"")}</div></td>
         <td style="font-size:11px;color:var(--tx2);max-width:140px">${c.articles||"—"}</td>
         <td style="font-family:var(--mono);color:var(--gd2)">${fmt(montant)}</td>
         <td style="font-family:var(--mono);font-weight:700;color:${solde?"var(--gr3)":partiel?"var(--am2)":"var(--tx3)"}">${encaisse>0?fmt(encaisse):"—"}</td>
@@ -4735,7 +4848,7 @@ function renderCaisse(){
           const reste=(c.montant||0)-(c.acompte||0);
           return `<div class="livrees-nonpayees-row" onclick="nav('commandes',document.querySelector('[onclick*=\'commandes\']'));setTimeout(()=>editCommande('${c.id}'),300)">
             <span style="font-size:14px;flex-shrink:0">💸</span>
-            <div style="flex:1"><div style="font-size:12px;font-weight:700;color:var(--rd2)">${c.client} — #${c.id}</div><div style="font-size:11px;color:var(--tx3)">${c.articles||""}</div></div>
+            <div style="flex:1"><div style="font-size:12px;font-weight:700;color:var(--rd2)">${_rlEsc(c.client)} — #${c.id}</div><div style="font-size:11px;color:var(--tx3)">${c.articles||""}</div></div>
             <div style="text-align:right;font-family:var(--mono)"><div style="color:var(--rd2);font-weight:700;font-size:12px">Reste : ${fmt(reste)}</div><div style="color:var(--tx3);font-size:10px">Encaissé : ${fmt(c.acompte||0)} / ${fmt(c.montant||0)}</div></div>
           </div>`;
         }).join("")
@@ -4787,7 +4900,7 @@ function updateLigneTotaux(){
   if(el) el.textContent = fmt(total);
   const mEl = document.getElementById("cmd-montant");
   if(mEl) mEl.value = total;
-  const artStr = _cmdLignes.filter(l=>l.article).map(l=>`${l.article} x${l.qty}`).join(", ");
+  const artStr = _cmdLignes.filter(l=>l.article).map(l=>`${_rlEsc(l.article)} x${l.qty}`).join(", ");
   const aEl = document.getElementById("cmd-articles");
   if(aEl) aEl.value = artStr;
   updateCaissePreview();
@@ -4798,7 +4911,7 @@ function getPrixOptions(selectedId){
   const prods = DB.prix||[];
   if(!prods.length) return `<option value="">Aucun produit configuré</option>`;
   return `<option value="">— Choisir un produit —</option>` +
-    prods.map(p=>`<option value="${p.id}" ${p.id===selectedId?"selected":""}>${p.nom||"Sans nom"}</option>`).join("");
+    prods.map(p=>`<option value="${p.id}" ${p.id===selectedId?"selected":""}>${_rlEsc(p.nom||"Sans nom")}</option>`).join("");
 }
 
 // Appelé quand on sélectionne un produit dans le select
@@ -4859,7 +4972,7 @@ function updateCaissePreview(){
 let _cmdRemises = [];
 
 function addRemiseLigne(){
-  _cmdRemises.push({id:"rem_"+Date.now(), motif:"", montant:0, date:today(), heure:_hmNow()});
+  _cmdRemises.push({id:uid("rem"), motif:"", montant:0, date:today(), heure:_hmNow()});
   buildRemisesDOM();
 }
 
@@ -4927,18 +5040,18 @@ function onKanbanDrop(e, newStatut){
   const ancienStatut = c.statut;
   c.statut = newStatut;
   const now = new Date();
-  const dateStr = now.toISOString().slice(0,10);
+  const dateStr = localISO(now);
   const heureStr = now.toTimeString().slice(0,5);
   if(!c.historiqueStatuts) c.historiqueStatuts=[];
   c.historiqueStatuts.push({statut:newStatut, date:dateStr, heure:heureStr});
   // Retour arrière depuis « Soldée » : on annule le versement automatique (la caisse redevient comme avant)
-  if(ancienStatut==="soldee" && newStatut!=="soldee" && newStatut!=="delivered") retirerSoldeAuto(c);
+  if(ancienStatut==="soldee" && newStatut!=="soldee") retirerSoldeAuto(c);   // sortir de « Soldée » = tout n'est plus payé
   if(newStatut==="soldee"){
     const total = c.montant||0;
     const versements = c.versements||[];
     const totalVerse = versements.reduce((s,v)=>s+(v.montant||0),0);
     if(totalVerse < total){
-      versements.push({id:"vc_"+Date.now()+"_auto", montant:total-totalVerse, date:dateStr, heure:heureStr, type:"solde_auto_soldee"});
+      versements.push({id:uid("vc")+"_auto", montant:total-totalVerse, date:dateStr, heure:heureStr, type:"solde_auto_soldee"});
       c.versements = versements;
       c.acompte = total;
     }
@@ -5114,7 +5227,7 @@ document.addEventListener("mouseup", e=>{
       if(!dt) return dt;
       const d = new Date(dt.replace(" ","T"));
       d.setMinutes(d.getMinutes() + mins);
-      return d.toISOString().slice(0,16);
+      return localISO16(d);
     }
 
     const nouvelleFin = addMinutes(resize.origFin, deltaMin);
@@ -5164,7 +5277,7 @@ document.addEventListener("mouseup", e=>{
     const d = new Date(dt.replace(" ","T"));
     d.setDate(d.getDate()+days);
     d.setMinutes(d.getMinutes()+mins);
-    return d.toISOString().slice(0,16);
+    return localISO16(d);
   }
 
   if(drag.isGlobal){
@@ -5255,7 +5368,7 @@ function _renderSemaine(){
   for(let i=0;i<7;i++){
     const d=new Date(lundi); d.setDate(lundi.getDate()+i); jours.push(d);
   }
-  const joursMap = {}; jours.forEach((d,i)=>{ joursMap[d.toISOString().slice(0,10)]=i; });
+  const joursMap = {}; jours.forEach((d,i)=>{ joursMap[localISO(d)]=i; });
 
   // ── Construire les blocs multi-jours ────────────────────────────
   // Pour chaque étape : générer un segment par colonne de la semaine concernée
@@ -5275,7 +5388,7 @@ function _renderSemaine(){
       const df = dateFin?.slice(0,10)||ds;
       // Itérer sur tous les jours de la semaine dans la plage
       jours.forEach((jour,col)=>{
-        const jourStr = jour.toISOString().slice(0,10);
+        const jourStr = localISO(jour);
         if(jourStr < ds || jourStr > df) return; // pas dans la plage
         const isFirst = jourStr===ds;
         const isLast  = jourStr===df;
@@ -5323,7 +5436,7 @@ function _renderSemaine(){
   // Header jours — PLUS DE GRISAGE WEEK-END
   html += `<div style="background:var(--s3);border-bottom:1px solid var(--br)"></div>`;
   jours.forEach(d=>{
-    const isToday = d.toISOString().slice(0,10)===today();
+    const isToday = localISO(d)===today();
     html += `<div style="text-align:center;padding:6px 4px;background:var(--s3);border-left:1px solid var(--br);border-bottom:1px solid var(--br)">
       <div style="font-family:var(--mono);font-size:9px;color:var(--tx3);text-transform:uppercase">${JOURS_COURTS[d.getDay()]}</div>
       <div style="width:26px;height:26px;margin:2px auto;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;
@@ -5340,7 +5453,7 @@ function _renderSemaine(){
   }
   // Ligne maintenant
   const nowH = new Date();
-  const nowInSem = jours.some(d=>d.toISOString().slice(0,10)===nowH.toISOString().slice(0,10));
+  const nowInSem = jours.some(d=>localISO(d)===localISO(nowH));
   if(nowInSem){
     const yNow = nowH.getHours()*H_SLOT_PX + nowH.getMinutes()/60*H_SLOT_PX;
     html+=`<div style="position:absolute;top:${yNow}px;left:0;right:0;height:2px;background:var(--rd2);z-index:10;pointer-events:none"><div style="width:8px;height:8px;background:var(--rd2);border-radius:50%;position:absolute;left:-4px;top:-3px"></div></div>`;
@@ -5349,7 +5462,7 @@ function _renderSemaine(){
 
   // Colonnes jours — PAS DE GRISAGE WEEK-END
   jours.forEach((d,col)=>{
-    const isToday = d.toISOString().slice(0,10)===today();
+    const isToday = localISO(d)===today();
     html += `<div data-grid-body="1" style="position:relative;height:${gridH}px;border-left:1px solid var(--br);${isToday?"background:var(--gdd);":""}">`; 
     // Lignes horaires fond
     for(let h=0;h<24;h++){
@@ -5377,8 +5490,8 @@ function _renderSemaine(){
           onmousedown="_pln_onMouseDown(event,'${b.cmdId}',${b.etapeIdx},${b.isGlobal})"
           onmouseover="this.style.opacity='.8'" onmouseout="this.style.opacity='1'">
         ${b.isFirst?`<div style="padding:3px 5px;height:100%;box-sizing:border-box;overflow:hidden">
-          <div style="font-size:10px;font-weight:700;color:${c.dark};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${ic} #${b.cmdId} ${b.client}</div>
-          ${hpx>28?`<div style="font-size:9px;color:${c.bg};overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${b.etape.nom||""}</div>`:""}
+          <div style="font-size:10px;font-weight:700;color:${c.dark};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${ic} #${b.cmdId} ${_rlEsc(b.client)}</div>
+          ${hpx>28?`<div style="font-size:9px;color:${c.bg};overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${_rlEsc(b.etape.nom||"")}</div>`:""}
           ${hpx>44&&who?`<div style="font-size:9px;color:${c.bg};opacity:.8">👤 ${who}</div>`:""}
         </div>`:`<div style="font-size:9px;color:${c.bg};padding:2px 4px;opacity:.7;overflow:hidden">↕ ${b.etape.nom?.slice(0,12)||""}</div>`}
         ${resizeHandle}
@@ -5532,7 +5645,7 @@ function renderProdEtapes(){
     ? _prodEtapes.map((e,i)=>{
         const ic=e.statut==="done"?"✓":e.statut==="en_cours"?"▶":"○";
         const icColor=e.statut==="done"?"var(--gr3)":e.statut==="en_cours"?"var(--am2)":"var(--tx3)";
-        const empSel=emps.map(emp=>`<option value="${emp.id}" ${e.assigneEmpId===emp.id?"selected":""}>${emp.nom}</option>`).join("");
+        const empSel=emps.map(emp=>`<option value="${emp.id}" ${e.assigneEmpId===emp.id?"selected":""}>${_rlEsc(emp.nom)}</option>`).join("");
         return `<div style="padding:8px 0;border-bottom:0.5px solid var(--br)">
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px">
             <span onclick="_cycleProdStatut(${i})" style="cursor:pointer;font-size:16px;color:${icColor};flex-shrink:0;width:20px;text-align:center" title="Clic → changer statut">${ic}</span>
@@ -5565,7 +5678,7 @@ function renderProdEtapes(){
             </div>
             <div>
               <div style="font-size:9px;color:var(--tx3);margin-bottom:2px">🏭 Atelier externe</div>
-              <input type="text" class="inp" value="${e.assigneAtelier||""}"
+              <input type="text" class="inp" value="${_rlEsc(e.assigneAtelier||"")}"
                 placeholder="Ex: Atelier A, Broderie..."
                 oninput="_prodEtapes[${i}].assigneAtelier=this.value"
                 style="font-size:10px;padding:3px 6px">
@@ -5579,7 +5692,7 @@ function renderProdEtapes(){
 function _cycleProdStatut(i){
   const cycle={todo:"en_cours",en_cours:"done",done:"todo"};
   _prodEtapes[i].statut=cycle[_prodEtapes[i].statut]||"todo";
-  const now=new Date().toISOString().slice(0,16);
+  const now=localISO16(new Date());
   if(_prodEtapes[i].statut==="en_cours"&&!_prodEtapes[i].dateDebut) _prodEtapes[i].dateDebut=now;
   if(_prodEtapes[i].statut==="done"&&!_prodEtapes[i].dateFin)       _prodEtapes[i].dateFin=now;
   renderProdEtapes();
@@ -5588,7 +5701,7 @@ function _cycleProdStatut(i){
 function _delProdEtape(i){ _prodEtapes.splice(i,1); renderProdEtapes(); }
 
 function addProdEtape(){
-  _prodEtapes.push({id:"pe_"+Date.now(),nom:"",statut:"todo",dateDebut:"",dateFin:"",assigneEmpId:"",assigneEmp:"",assigneAtelier:""});
+  _prodEtapes.push({id:uid("pe"),nom:"",statut:"todo",dateDebut:"",dateFin:"",assigneEmpId:"",assigneEmp:"",assigneAtelier:""});
   renderProdEtapes();
   setTimeout(()=>{ const ins=document.querySelectorAll("#prod-etapes-list input[type=text]"); if(ins.length) ins[ins.length-1].focus(); },60);
 }
@@ -5619,18 +5732,19 @@ function renderCaisseEtat(){
   const totalAcomptes = actives.reduce((s,c) => s + (c.acompte||0), 0);
 
   // Commandes soldées = livrées ET acompte >= montant
-  const soldees   = actives.filter(c => c.statut === "delivered" && (c.acompte||0) >= (c.montant||0));
+  const estSoldeeC = c => c.statut === "soldee";   // « Soldée » = seul statut qui signifie « tout est payé »
+  const soldees   = actives.filter(estSoldeeC);
   const totalSolde = soldees.reduce((s,c) => s + (c.montant||0), 0);
 
   // Acomptes partiels sur commandes pas encore soldées
-  const enAttente = actives.filter(c => !(c.statut === "delivered" && (c.acompte||0) >= (c.montant||0)));
+  const enAttente = actives.filter(c => !estSoldeeC(c));
   const totalAttente = enAttente.reduce((s,c) => s + (c.acompte||0), 0);
 
   // Reste global à encaisser
   const totalReste = actives.reduce((s,c) => s + Math.max(0, (c.montant||0) - (c.acompte||0)), 0);
 
   // CA livré total (toutes livraisons, soldées ou non)
-  const caLivre = DB.commandes.filter(c => c.statut === "delivered").reduce((s,c) => s + (c.montant||0), 0);
+  const caLivre = DB.commandes.filter(c => c.statut === "delivered" || c.statut === "soldee").reduce((s,c) => s + (c.montant||0), 0);
 
   // Affichage résumé
   const set = (id, val) => { const el = document.getElementById(id); if(el) el.textContent = val; };
@@ -5651,7 +5765,7 @@ function renderCaisseEtat(){
           return `<div class="livrees-nonpayees-row" onclick="editCommande('${c.id}')">
             <span style="font-size:14px;flex-shrink:0">💸</span>
             <div style="flex:1">
-              <div style="font-size:12px;font-weight:700;color:var(--rd2)">${c.client} — #${c.id}</div>
+              <div style="font-size:12px;font-weight:700;color:var(--rd2)">${_rlEsc(c.client)} — #${c.id}</div>
               <div style="font-size:11px;color:var(--tx3)">${c.articles||""}</div>
             </div>
             <div style="text-align:right;font-family:var(--mono)">
@@ -5673,7 +5787,7 @@ function renderCaisseEtat(){
           const montant = c.montant || 0;
           const acompte = c.acompte || 0;
           const reste   = Math.max(0, montant - acompte);
-          const soldee  = c.statut === "delivered" && acompte >= montant;
+          const soldee  = c.statut === "soldee";
           const s       = CMD_STATUS[c.statut] || {label: c.statut, cls: "cs-new"};
 
           // Couleur de la ligne selon état paiement
@@ -5685,8 +5799,8 @@ function renderCaisseEtat(){
           return `<tr style="${soldee ? 'opacity:.55' : ''}">
             <td style="font-family:var(--mono);color:var(--gd2)">#${c.id}</td>
             <td>
-              <div style="font-weight:500;color:var(--tx)">${c.client}</div>
-              <div style="font-size:10px;color:var(--tx3)">${c.phone||""}</div>
+              <div style="font-weight:500;color:var(--tx)">${_rlEsc(c.client)}</div>
+              <div style="font-size:10px;color:var(--tx3)">${_rlEsc(c.phone||"")}</div>
             </td>
             <td style="font-family:var(--mono);color:var(--gd2);font-weight:700">${fmt(montant)}</td>
             <td style="font-family:var(--mono);font-weight:700;color:${acompteColor}">
@@ -5763,7 +5877,7 @@ function renderCommandes(){
             <div class="cmd-card-id" onclick="editCommande('${c.id}')" style="cursor:pointer;color:${cmdCol.bg}">#${c.id}</div>
             ${st==="production"?`<button onclick="openModalProduction('${c.id}')" title="Suivi production" style="background:none;border:none;color:${cmdCol.bg};cursor:pointer;font-size:13px;padding:0">⚙</button>`:""}
           </div>
-          <div class="cmd-card-name" onclick="editCommande('${c.id}')" style="cursor:pointer">${c.client}</div>
+          <div class="cmd-card-name" onclick="editCommande('${c.id}')" style="cursor:pointer">${_rlEsc(c.client)}</div>
           <div class="cmd-card-info" onclick="editCommande('${c.id}')" style="cursor:pointer">${fmt(c.montant)}<br>${(c.articles||"").slice(0,30)}${(c.articles||"").length>30?"...":""}</div>
           ${etapes.length?`<div class="prod-progress-bar" style="margin-top:4px"><div class="prod-progress-fill" style="width:${pct}%;background:${cmdCol.bg}"></div></div><div style="font-family:var(--mono);font-size:9px;color:var(--tx3)">${done}/${etapes.length} étapes</div>`:""}
         </div>`;
@@ -5783,14 +5897,14 @@ function renderCmdTable(){
     const resto=(c.montant||0)-(c.acompte||0);
     return `<tr>
       <td style="font-family:var(--mono);color:var(--gd2)">#${c.id}</td>
-      <td><div style="font-weight:500;color:var(--tx)">${c.client}</div><div style="font-size:11px;color:var(--tx3)">${c.phone||""}</div></td>
+      <td><div style="font-weight:500;color:var(--tx)">${_rlEsc(c.client)}</div><div style="font-size:11px;color:var(--tx3)">${_rlEsc(c.phone||"")}</div></td>
       <td style="max-width:160px;font-size:11px">${c.articles||""}</td>
       <td><div style="color:var(--gd2);font-family:var(--mono)">${fmt(c.montant)}</div>${c.acompte>0?`<div style="font-size:11px;color:var(--tx3)">Reste: ${fmt(Math.max(0,resto))}</div>`:""}
       </td>
       <td>${cmdStatusBadge(c.statut)}</td>
       <td style="font-family:var(--mono);font-size:11px">${c.date||""}</td>
       <td><div style="font-size:11px;color:var(--tx3)">${LIVRAISON_LABELS[c.livraison]||""}</div>${c.dateLivraison?`<div style="font-size:11px;color:var(--am2)">${c.dateLivraison}</div>`:""}</td>
-      <td style="max-width:120px;font-size:11px;color:var(--tx3)">${c.notes||""}</td>
+      <td style="max-width:120px;font-size:11px;color:var(--tx3)">${_rlEsc(c.notes||"")}</td>
       <td><button class="btn-sm" onclick="editCommande('${c.id}')" style="padding:3px 8px">Éditer</button></td>
     </tr>`;
   }).join(""):`<tr><td colspan="9" class="empty">Aucune commande</td></tr>`;
@@ -5886,7 +6000,7 @@ function onClientSelect(){
 function saveCommande(){
   const editId=document.getElementById("cmd-edit-id").value;
   const total = _cmdLignes.reduce((s,l)=>s+(l.pu||0)*(l.qty||1),0);
-  const artStr = _cmdLignes.filter(l=>l.article).map(l=>`${l.article} x${l.qty}`).join(", ");
+  const artStr = _cmdLignes.filter(l=>l.article).map(l=>`${_rlEsc(l.article)} x${l.qty}`).join(", ");
   const statut = document.getElementById("cmd-statut").value;
   // Acompte saisi par l'utilisateur — JAMAIS écrasé automatiquement
   const acompteSaisiBrut = parseFloat(document.getElementById("cmd-acompte").value)||0;
@@ -5930,13 +6044,14 @@ function saveCommande(){
   const moeExterneTotal = Math.round(moeExternePU * qtyTotale);
   // Coût total = matières + MOE externe - remises (les remises réduisent le coût)
   const coutTotalCmd  = Math.max(0, coutMatieres + moeExterneTotal - totalRemises);
+  if(!editId && coutTotalCmd<=0 && lignesAvecFinance.length && !confirm("Le coût de production de cette commande est vide (0 Ar).\nLa mise de côté des enveloppes sera alors calculée sur le prix entier, ce qui peut fausser la caisse.\n\nEnregistrer quand même ? (Annuler pour choisir un produit avec ses matériaux.)")) return;
   const benefTotalCmd = lignesAvecFinance.reduce((s,l)=>s+(l.benefTotal||0),0);
 
   // Historique des versements — conserver l'existant
   let versements = ancienneCmd?.versements ? [...ancienneCmd.versements] : [];
   // Retour arrière depuis « Soldée » : retirer le versement automatique (et sa part dans l'acompte affiché)
   let acompteSaisi = acompteSaisiBrut;
-  if(ancienneCmd && ancienneCmd.statut==="soldee" && statut!=="soldee" && statut!=="delivered"){
+  if(ancienneCmd && ancienneCmd.statut==="soldee" && statut!=="soldee"){
     const retire = versements.filter(v=>v.type==="solde_auto_soldee").reduce((s,v)=>s+(v.montant||0),0);
     versements = versements.filter(v=>v.type!=="solde_auto_soldee");
     acompteSaisi = Math.max(0, acompteSaisiBrut - retire);
@@ -5949,23 +6064,31 @@ function saveCommande(){
     const diff = acompteSaisi - totalDejaVerse;
     const now = new Date();
     versements.push({
-      id:"vc_"+Date.now(),
+      id:uid("vc"),
       montant: diff,
-      date: now.toISOString().slice(0,10),
+      date: localISO(now),
       heure: now.toTimeString().slice(0,5),
       type: versements.length===0 ? "acompte_initial" : "versement_manuel"
     });
   }
 
+  // Acompte baissé à la main : on propose d'enregistrer une correction / un remboursement (tracé dans le relevé)
+  if(ancienneCmd && statut!=="soldee" && acompteSaisi < totalDejaVerse){
+    const diffC = totalDejaVerse - acompteSaisi;
+    if(confirm("Vous avez baissé l'acompte de "+fmt(diffC)+" (de "+fmt(totalDejaVerse)+" à "+fmt(acompteSaisi)+").\nEnregistrer une correction / un remboursement de −"+fmt(diffC)+" dans la caisse ?\n\n(Annuler = on garde le montant déjà encaissé)")){
+      const nowC = new Date();
+      versements.push({ id:uid("vc")+"_corr", montant:-diffC, date:localISO(nowC), heure:nowC.toTimeString().slice(0,5), type:"correction" });
+    }
+  }
   // Si on passe en "soldée" et qu'il reste un solde non versé → injection automatique horodatée
-  let acompteFinal = Math.max(acompteSaisi, totalDejaVerse);
+  let acompteFinal = versements.reduce((s,v)=>s+(v.montant||0),0);
   if(statut==="soldee" && acompteFinal < total){
     const resteAuto = total - acompteFinal;
     const now = new Date();
     versements.push({
-      id:"vc_"+Date.now()+"_auto",
+      id:uid("vc")+"_auto",
       montant: resteAuto,
-      date: now.toISOString().slice(0,10),
+      date: localISO(now),
       heure: now.toTimeString().slice(0,5),
       type: "solde_auto_soldee"
     });
@@ -5973,7 +6096,7 @@ function saveCommande(){
   }
 
   const data={
-    id:editId||String(DB.nextCmdId++),
+    id:editId||nextFreeCmdId(),
     client:document.getElementById("cmd-client").value.trim()||"Client",
     clientId,
     phone:document.getElementById("cmd-phone").value.trim(),
@@ -6017,7 +6140,11 @@ function saveCommande(){
 }
 function deleteCommande(){
   const id=document.getElementById("cmd-edit-id").value;
-  if(!confirm("Supprimer cette commande ?")) return;
+  const _c=DB.commandes.find(c=>c.id===id);
+  let _imp="";
+  if(_c){ const _v=(_c.versements||[]).reduce((s,v)=>s+(v.montant||0),0)||(_c.acompte||0);
+    _imp="\n\nCommande #"+_c.id+" — "+_c.client+" ("+fmt(_c.montant||0)+")"+(_v?"\nEncaissé : "+fmt(_v)+" → la caisse nette baissera de ce montant (et des mises de côté liées)."+(_c.statut==="soldee"?"\nElle est « Soldée » : le chiffre d'affaires encaissé diminuera aussi.":""):"\nAucun encaissement : la caisse ne change pas."); }
+  if(!confirm("Supprimer cette commande ?"+_imp+"\n\n(Vous aurez 30 secondes pour annuler, puis elle restera en corbeille 💾.)")) return;
   DB.commandes=DB.commandes.filter(c=>c.id!==id);
   save(); closeModal("modal-commande"); document.getElementById("cmd-edit-id").value=""; document.getElementById("btn-delete-cmd").style.display="none"; updateSidebar(); renderCommandes();
 }
@@ -6073,7 +6200,7 @@ function saveChargeTx(){
   const date=document.getElementById("charge-date").value;
   if(!montant||montant<=0||!date){alert("Montant et date obligatoires.");return;}
   const tx={
-    id:editId||"ch_"+Date.now(),
+    id:editId||uid("ch"),
     type:"variable",
     cat:document.getElementById("charge-cat").value,
     montant, date,
@@ -6131,7 +6258,7 @@ function renderCharges(){
         const pctObj = objectif>0 ? Math.min(100,Math.round(accum/objectif*100)) : 0;
         const barColor = pctObj>=100?"var(--gr3)":pctObj>=50?"var(--am2)":"var(--rd2)";
         return `<tr>
-          <td style="font-weight:500;color:var(--tx)">${env.nom}</td>
+          <td style="font-weight:500;color:var(--tx)">${_rlEsc(env.nom)}</td>
           <td style="font-family:var(--mono);color:var(--tx2);text-align:right">${env.pct||0}%</td>
           <td style="font-family:var(--mono);font-weight:700;color:var(--am2);text-align:right">${fmt(accum)}</td>
           <td style="font-family:var(--mono);color:var(--tx3);text-align:right">${objectif>0?fmt(objectif):"—"}</td>
@@ -6161,8 +6288,8 @@ function renderCharges(){
   const bgEl = document.getElementById("charges-budget-table");
   if(bgEl) bgEl.innerHTML = budgetLignes.length
     ? budgetLignes.map(l=>`<tr>
-        <td style="color:var(--cy2);font-family:var(--mono);font-size:11px">#${l.cmdId} — ${l.client}</td>
-        <td style="color:var(--tx)">${l.article}</td>
+        <td style="color:var(--cy2);font-family:var(--mono);font-size:11px">#${l.cmdId} — ${_rlEsc(l.client)}</td>
+        <td style="color:var(--tx)">${_rlEsc(l.article)}</td>
         <td style="font-family:var(--mono);font-weight:700;color:var(--rd2);text-align:right">${fmt(l.montant)}</td>
         <td style="font-family:var(--mono);font-size:10px;color:var(--tx3)">${l.date}</td>
       </tr>`).join("")
@@ -6189,8 +6316,8 @@ function renderCharges(){
   if(tbody) tbody.innerHTML = parPeriode.length
     ? [...parPeriode].sort((a,b)=>(b.date||"").localeCompare(a.date||"")).map(c=>`<tr>
         <td style="font-family:var(--mono);font-size:11px;color:var(--tx3)">${c.date||""}</td>
-        <td style="font-weight:500;color:var(--tx)">${c.desc||c.libelle||"—"}</td>
-        <td style="font-size:11px;color:var(--tx2)">${c.cat||c.notes||"—"}</td>
+        <td style="font-weight:500;color:var(--tx)">${_rlEsc(c.desc||c.libelle||"—")}</td>
+        <td style="font-size:11px;color:var(--tx2)">${_rlEsc(c.cat||c.notes||"—")}</td>
         <td style="font-family:var(--mono);font-weight:700;color:var(--rd2);text-align:right">- ${fmt(c.montant)}</td>
         <td style="white-space:nowrap">
           <button class="btn-sm" onclick="openModalCharge('${c.id}')" style="padding:3px 7px;font-size:10px">✎</button>
@@ -6297,7 +6424,7 @@ function renderConges(){
         const s=getSoldeConge(emp);
         const cls=s.solde<0?"var(--rd2)":s.solde<5?"var(--am2)":"var(--gr3)";
         return `<tr>
-          <td style="font-weight:500;color:var(--tx)">${emp.nom}</td>
+          <td style="font-weight:500;color:var(--tx)">${_rlEsc(emp.nom)}</td>
           <td style="font-family:var(--mono);font-size:11px;color:var(--tx3)">${emp.dateEntree||"—"}</td>
           <td style="font-family:var(--mono);text-align:right;color:var(--gr3)">${s.acquis} j</td>
           <td style="font-family:var(--mono);text-align:right;color:var(--am2)">− ${s.consomme} j</td>
@@ -6322,9 +6449,9 @@ function renderConges(){
   if(attenteEl) attenteEl.innerHTML=demandes.length
     ? demandes.map(({emp,c})=>`<div class="card" style="padding:10px 14px;display:flex;align-items:center;gap:12px">
         <div style="flex:1">
-          <span style="font-weight:600;color:var(--tx)">${emp.nom}</span>
+          <span style="font-weight:600;color:var(--tx)">${_rlEsc(emp.nom)}</span>
           <span style="font-family:var(--mono);font-size:11px;color:var(--tx3);margin-left:8px">${c.dateDebut} → ${c.dateFin} · ${c.joursOuvrables} j ouvrable(s)</span>
-          ${c.motif?`<span style="font-size:11px;color:var(--tx2);margin-left:8px">${c.motif}</span>`:""}
+          ${c.motif?`<span style="font-size:11px;color:var(--tx2);margin-left:8px">${_rlEsc(c.motif)}</span>`:""}
         </div>
         <button class="btn-sm gold" onclick="validerConge('${emp.id}','${c.id}','approuve')" style="padding:3px 10px;font-size:10px">✓ Approuver</button>
         <button class="btn-sm danger" onclick="validerConge('${emp.id}','${c.id}','refuse')" style="padding:3px 10px;font-size:10px">✕ Refuser</button>
@@ -6337,7 +6464,7 @@ function renderConges(){
   if(filtreEl){
     const prevVal=_congesFilterEmp;
     filtreEl.innerHTML=`<option value="">Tous les employés</option>`+
-      (DB.employes||[]).map(e=>`<option value="${e.id}">${e.nom}</option>`).join("");
+      (DB.employes||[]).map(e=>`<option value="${e.id}">${_rlEsc(e.nom)}</option>`).join("");
     // Si l'employé filtré n'existe plus, on revient à "Tous"
     if(prevVal && !(DB.employes||[]).some(e=>e.id===prevVal)) _congesFilterEmp="";
     filtreEl.value=_congesFilterEmp;
@@ -6390,7 +6517,7 @@ function renderCongesPlanning(){
     html=`<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-bottom:8px">`;
     for(let i=0;i<5;i++){
       const d=new Date(lundi); d.setDate(lundi.getDate()+i);
-      const ds=d.toISOString().slice(0,10);
+      const ds=localISO(d);
       const isToday=ds===today();
       const dateLabel=fmtDateLong(ds);
       const enConge=empsFiltres.flatMap(emp=>{
@@ -6400,7 +6527,7 @@ function renderCongesPlanning(){
       });
       html+=`<div style="background:${isToday?"var(--gdd)":"var(--s3)"};border:1px solid ${isToday?"var(--gd)":"var(--br)"};border-radius:var(--r8);padding:8px;min-height:80px" title="${dateLabel}">
         <div style="font-family:var(--mono);font-size:10px;color:${isToday?"var(--gd2)":"var(--tx3)"};margin-bottom:4px">${jours[i]} ${d.getDate()}/${d.getMonth()+1}</div>
-        ${enConge.length?enConge.map(e=>`<div style="font-size:10px;background:${e.color}22;color:${e.color};padding:2px 5px;border-radius:4px;margin-bottom:2px;cursor:pointer" title="${dateLabel} — ${e.nom} — 🌴 Approuvé" onclick="openModalConge('${e.id}','${e.empId}')">🌴 ${e.nom}</div>`).join(""):`<div style="font-size:10px;color:var(--tx3)">—</div>`}
+        ${enConge.length?enConge.map(e=>`<div style="font-size:10px;background:${e.color}22;color:${e.color};padding:2px 5px;border-radius:4px;margin-bottom:2px;cursor:pointer" title="${dateLabel} — ${_rlEsc(e.nom)} — 🌴 Approuvé" onclick="openModalConge('${e.id}','${e.empId}')">🌴 ${_rlEsc(e.nom)}</div>`).join(""):`<div style="font-size:10px;color:var(--tx3)">—</div>`}
       </div>`;
     }
     html+=`</div>`;
@@ -6422,7 +6549,7 @@ function renderCongesPlanning(){
     html+=`</tr>`;
     empsFiltres.forEach(emp=>{
       const ei=empIndex(emp.id);
-      html+=`<tr><td style="padding:4px 6px;font-weight:500;position:sticky;left:0;background:var(--s3)">${emp.nom}</td>`;
+      html+=`<tr><td style="padding:4px 6px;font-weight:500;position:sticky;left:0;background:var(--s3)">${_rlEsc(emp.nom)}</td>`;
       for(let j=1;j<=nbJours;j++){
         const ds=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(j).padStart(2,"0")}`;
         const wd=new Date(d.getFullYear(),d.getMonth(),j).getDay();
@@ -6432,7 +6559,7 @@ function renderCongesPlanning(){
         const target=conge||attente;
         const bg=conge?empColor(ei):attente?"var(--am2)":isWE?"var(--br)":"transparent";
         const statusLabel=conge?"🌴 Approuvé":attente?"⏳ En attente":"";
-        const titleTxt=statusLabel?`${fmtDateLong(ds)} — ${emp.nom} — ${statusLabel}`:fmtDateLong(ds);
+        const titleTxt=statusLabel?`${fmtDateLong(ds)} — ${_rlEsc(emp.nom)} — ${statusLabel}`:fmtDateLong(ds);
         const cursorCss=target?"cursor:pointer;":"";
         const onclickAttr=target?` onclick="openModalConge('${target.id}','${emp.id}')"`:"";
         html+=`<td style="background:${bg};border-radius:2px;height:18px;${cursorCss}" title="${titleTxt}"${onclickAttr}></td>`;
@@ -6491,7 +6618,7 @@ function calcCongeJours(){
 function openModalConge(congeId, empId){
   const selEl=document.getElementById("conge-employe");
   if(selEl){
-    selEl.innerHTML=(DB.employes||[]).map(e=>`<option value="${e.id}">${e.nom}</option>`).join("");
+    selEl.innerHTML=(DB.employes||[]).map(e=>`<option value="${e.id}">${_rlEsc(e.nom)}</option>`).join("");
     if(empId) selEl.value=empId;
   }
   document.getElementById("conge-edit-id").value=congeId||"";
@@ -6525,7 +6652,7 @@ function saveConge(){
   if(!emp)return;
   if(!emp.conges)emp.conges=[];
   const editId=document.getElementById("conge-edit-id").value;
-  const obj={id:editId||"cg_"+Date.now(),dateDebut:debut,dateFin:fin,joursOuvrables:j,motif:document.getElementById("conge-motif").value.trim(),statut:"attente"};
+  const obj={id:editId||uid("cg"),dateDebut:debut,dateFin:fin,joursOuvrables:j,motif:document.getElementById("conge-motif").value.trim(),statut:"attente"};
   if(editId){const idx=emp.conges.findIndex(c=>c.id===editId);if(idx>=0)emp.conges[idx]=obj;}
   else emp.conges.push(obj);
   save();closeModal("modal-conge");renderConges();
@@ -6625,7 +6752,7 @@ function renderSalaires(){
     return `<div class="card" style="padding:12px 14px">
       <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:8px">
         <div>
-          <div style="font-weight:600;color:var(--tx)">${emp.nom}
+          <div style="font-weight:600;color:var(--tx)">${_rlEsc(emp.nom)}
             <span style="font-family:var(--mono);font-size:9px;color:var(--tx3);margin-left:6px">${emp.typeVersement==="hebdo"?"Hebdomadaire":"Mensuel"}</span>
           </div>
           <div style="font-family:var(--mono);font-size:10px;color:var(--tx3)">Base : ${fmt(s.base)}</div>
@@ -6689,7 +6816,7 @@ function saveEmploye(){
     const idx=DB.employes.findIndex(e=>e.id===editId);
     if(idx>=0){ DB.employes[idx].nom=nom; DB.employes[idx].salaireBase=salaire; DB.employes[idx].typeVersement=type; }
   } else {
-    DB.employes.push({id:"emp_"+Date.now(), nom, salaireBase:salaire, typeVersement:type, versements:[]});
+    DB.employes.push({id:uid("emp"), nom, salaireBase:salaire, typeVersement:type, versements:[]});
   }
   save(); closeModal("modal-employe"); renderCharges();
 }
@@ -6761,7 +6888,7 @@ function saveVersementSalaire(){
     if(idx>=0) emp.versements[idx] = {id:editVersId, montant, date, mois, type, heure:emp.versements[idx].heure};
   } else {
     // Mode création
-    emp.versements.push({id:"v_"+Date.now(), montant, date, mois, type, heure:_hmNow()});
+    emp.versements.push({id:uid("v"), montant, date, mois, type, heure:_hmNow()});
   }
   delete document.getElementById("versement-employe-id").dataset.editVersId;
   save(); closeModal("modal-versement"); renderCharges();
@@ -6785,7 +6912,7 @@ let _envSelectId = null; // enveloppe actuellement affichée en détail
 // ── Calcul contributions depuis commandes soldées ──────────────
 function calcContribEnv(env, moisKey){
   const cmds = DB.commandes.filter(c=>
-    (c.statut==="soldee"||(c.statut==="delivered"&&(c.acompte||0)>=(c.montant||0))) &&
+    c.statut==="soldee" &&
     (!moisKey || (c.date||"").startsWith(moisKey))
   );
   let total = 0;
@@ -6805,21 +6932,13 @@ function calcContribEnv(env, moisKey){
     return Math.round(total);
   }
 
-  // Type % sur marge brute (défaut)
-  cmds.forEach(c=>{
-    const ca   = c.montant||0;
-    const cout = c.coutTotal||0;
-    const base = Math.max(0, ca - cout); // marge brute
-    let pctProduit = null;
-    if(c.lignes && c.lignes.length > 0 && c.lignes[0].prixId){
-      const prod = (DB.prix||[]).find(p=>p.id===c.lignes[0].prixId);
-      if(prod && prod.enveloppesPct && prod.enveloppesPct[env.id] !== undefined)
-        pctProduit = prod.enveloppesPct[env.id];
-    }
-    const pct = pctProduit !== null ? pctProduit : (env.pct||0);
-    // Si commande externalisée → 50% du taux normal (MOE externe + finitions uniquement)
-    const facteur = c.prodType === "externe" ? 0.5 : 1;
-    total += base * pct * facteur / 100;
+  // Type % sur marge brute (défaut) — au PRORATA des encaissements (même règle que le relevé de caisse)
+  DB.commandes.filter(c=>c.statut!=="cancelled").forEach(c=>{
+    const vs = versementsCmd(c);
+    reserveParVersement(c,env).forEach((r,i)=>{
+      const d = (vs[i]&&vs[i].date)||c.date||"";
+      if(!moisKey || d.startsWith(moisKey)) total += r.montant;
+    });
   });
 
   // Ventes directes (boutique, réseaux sociaux) — même logique % sur marge brute
@@ -6885,7 +7004,7 @@ function renderEnveloppes(){
         return `<div class="card" style="cursor:pointer;border:1px solid ${selected?"var(--gd)":"var(--br)"}" onclick="selectEnv('${env.id}')">
           <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:10px">
             <div>
-              <div style="font-weight:600;color:var(--tx);font-size:14px">${env.nom}</div>
+              <div style="font-weight:600;color:var(--tx);font-size:14px">${_rlEsc(env.nom)}</div>
               <div style="font-family:var(--mono);font-size:10px;color:var(--tx3)">${env.typeEnv==="moe_auto"?"MOE automatique — Salaires":("Marge brute × "+( env.pct||0)+"%")}</div>
             </div>
             <div style="display:flex;gap:4px">
@@ -6941,7 +7060,7 @@ function renderEnvDetail(env){
   // Ajouter les 3 derniers mois + mois actuel + mois suivant
   for(let i=-3; i<=1; i++){
     const d = new Date(now.getFullYear(), now.getMonth()+i, 1);
-    moisSet.add(d.toISOString().slice(0,7));
+    moisSet.add(localISO(d).slice(0,7));
   }
   // Ajouter les mois des paiements existants
   (env.paiements||[]).forEach(p=>{ if(p.moisCible) moisSet.add(p.moisCible); });
@@ -6992,7 +7111,7 @@ function renderEnvDetail(env){
         <td style="padding-left:24px;font-family:var(--mono);font-size:10px;color:var(--tx3)">${p.date||""}</td>
         <td></td>
         <td style="font-family:var(--mono);font-size:11px;color:var(--am2);text-align:right">- ${fmt(p.montant)}</td>
-        <td style="font-family:var(--mono);font-size:10px;color:var(--tx3);text-align:right">${p.desc||""}</td>
+        <td style="font-family:var(--mono);font-size:10px;color:var(--tx3);text-align:right">${_rlEsc(p.desc||"")}</td>
         <td></td>
         <td style="white-space:nowrap">
           <button class="btn-sm" onclick="openModalPaiementEnv('${env.id}','${p.id}','${m}')" style="padding:2px 6px;font-size:10px">✎</button>
@@ -7051,7 +7170,7 @@ function saveEnv(){
   if(!nom){alert("Nom obligatoire.");return;}
   const typeEnv=document.getElementById("env-type").value||"pct_marge";
   const tx={
-    id:editId||"env_"+Date.now(),
+    id:editId||uid("env"),
     nom, typeEnv,
     objectif:parseFloat(document.getElementById("env-objectif").value)||0,
     pct:typeEnv==="moe_auto"?0:(parseFloat(document.getElementById("env-pct").value)||0),
@@ -7111,11 +7230,11 @@ function savePaiementEnv(){
   const montant=parseFloat(document.getElementById("penv-montant").value)||0;
   const date=document.getElementById("penv-date").value;
   const moisCible=document.getElementById("penv-mois-cible").value||monthKey();
-  if(!montant||!date){alert("Montant et date obligatoires.");return;}
+  if(!montant||montant<=0||!date){alert("Montant (positif) et date obligatoires.");return;}
   const env=(DB.enveloppes||[]).find(e=>e.id===envId);
   if(!env)return;
   if(!env.paiements) env.paiements=[];
-  const p={id:editId||"penv_"+Date.now(),montant,date,moisCible,desc:document.getElementById("penv-desc").value.trim()};
+  const p={id:editId||uid("penv"),montant,date,moisCible,desc:document.getElementById("penv-desc").value.trim()};
   if(editId){const idx=env.paiements.findIndex(x=>x.id===editId);if(idx>=0)env.paiements[idx]=p;}
   else env.paiements.push(p);
   save(); closeModal("modal-paiement-env"); renderEnvDetail(env); renderEnveloppes();
@@ -7185,11 +7304,11 @@ function renderClients(){
         const cmds = DB.commandes.filter(x=>x.clientId===c.id||(x.client||"").toLowerCase()===(c.nom||"").toLowerCase());
         const ca   = cmds.reduce((s,x)=>s+(x.montant||0),0);
         return `<tr>
-          <td style="font-weight:600;color:var(--tx)">${c.nom||"—"}</td>
-          <td style="font-family:var(--mono);color:var(--tx2)">${c.telephone||"—"}</td>
+          <td style="font-weight:600;color:var(--tx)">${_rlEsc(c.nom||"—")}</td>
+          <td style="font-family:var(--mono);color:var(--tx2)">${_rlEsc(c.telephone||"—")}</td>
           <td style="font-family:var(--mono);color:var(--cy2)">${cmds.length}</td>
           <td style="font-family:var(--mono);color:var(--gd2);font-weight:700">${ca>0?fmt(ca):"—"}</td>
-          <td style="font-size:11px;color:var(--tx3);max-width:200px">${c.notes||""}</td>
+          <td style="font-size:11px;color:var(--tx3);max-width:200px">${_rlEsc(c.notes||"")}</td>
           <td style="white-space:nowrap">
             <button class="btn-sm" onclick="openModalClient('${c.id}')" style="padding:3px 8px;font-size:10px">✎</button>
             <button class="btn-sm danger" onclick="deleteClient('${c.id}')" style="padding:3px 8px;font-size:10px;margin-left:4px">×</button>
@@ -7224,7 +7343,7 @@ function saveClient(){
   const nom    = document.getElementById("client-nom").value.trim();
   if(!nom){alert("Le nom est obligatoire.");return;}
   const client = {
-    id:        editId||"cli_"+Date.now(),
+    id:        editId||uid("cli"),
     nom,
     telephone: document.getElementById("client-tel").value.trim(),
     notes:     document.getElementById("client-notes").value.trim()
@@ -7252,7 +7371,7 @@ function peuplerSelectClient(selectId, valeurActuelle){
   if(!sel) return;
   const clients = DB.clients||[];
   sel.innerHTML = `<option value="">— Choisir un client —</option>` +
-    clients.map(c=>`<option value="${c.id}" ${c.id===valeurActuelle?"selected":""}>${c.nom}${c.telephone?" — "+c.telephone:""}</option>`).join("");
+    clients.map(c=>`<option value="${c.id}" ${c.id===valeurActuelle?"selected":""}>${_rlEsc(c.nom)}${c.telephone?" — "+c.telephone:""}</option>`).join("");
 }
 
 document.getElementById("modal-client").addEventListener("click",function(e){if(e.target===this)closeModal("modal-client");});
@@ -7278,13 +7397,13 @@ function renderFournisseurs(){
     ? filtered.map(f=>{
         const nbMatieres = (DB.matieresPremieres||[]).filter(m=>(m.prix||[]).some(p=>p.fournisseurId===f.id)).length;
         return `<tr>
-          <td style="font-weight:600;color:var(--tx)">${f.nom||"—"}</td>
-          <td><span class="pb pb-mid" style="font-size:10px">${f.domaine||"Autre"}</span></td>
-          <td style="font-size:11px;color:var(--tx2)">${f.contact||"—"}</td>
-          <td style="font-family:var(--mono);color:var(--tx2)">${f.telephone||"—"}</td>
-          <td style="font-size:11px;color:var(--tx3);max-width:160px">${f.adresse||"—"}</td>
+          <td style="font-weight:600;color:var(--tx)">${_rlEsc(f.nom||"—")}</td>
+          <td><span class="pb pb-mid" style="font-size:10px">${_rlEsc(f.domaine||"Autre")}</span></td>
+          <td style="font-size:11px;color:var(--tx2)">${_rlEsc(f.contact||"—")}</td>
+          <td style="font-family:var(--mono);color:var(--tx2)">${_rlEsc(f.telephone||"—")}</td>
+          <td style="font-size:11px;color:var(--tx3);max-width:160px">${_rlEsc(f.adresse||"—")}</td>
           <td style="font-family:var(--mono);color:var(--cy2)">${nbMatieres}</td>
-          <td style="font-size:11px;color:var(--tx3);max-width:160px">${f.notes||""}</td>
+          <td style="font-size:11px;color:var(--tx3);max-width:160px">${_rlEsc(f.notes||"")}</td>
           <td style="white-space:nowrap">
             <button class="btn-sm" onclick="openModalFournisseur('${f.id}')" style="padding:3px 8px;font-size:10px">✎</button>
             <button class="btn-sm danger" onclick="deleteFournisseur('${f.id}')" style="padding:3px 8px;font-size:10px;margin-left:4px">×</button>
@@ -7325,7 +7444,7 @@ function saveFournisseur(){
   const nom    = document.getElementById("fournisseur-nom").value.trim();
   if(!nom){alert("Le nom du fournisseur est obligatoire.");return;}
   const fournisseur = {
-    id:        editId||"frs_"+Date.now(),
+    id:        editId||uid("frs"),
     nom,
     domaine:   document.getElementById("fournisseur-domaine").value,
     contact:   document.getElementById("fournisseur-contact").value.trim(),
@@ -7373,7 +7492,7 @@ function peuplerSelectFournisseur(selectId, valeurActuelle, domaine){
   let fournisseurs = DB.fournisseurs||[];
   if(domaine) fournisseurs = fournisseurs.filter(f=>f.domaine===domaine);
   sel.innerHTML = `<option value="">— Choisir un fournisseur —</option>` +
-    fournisseurs.map(f=>`<option value="${f.id}" ${f.id===valeurActuelle?"selected":""}>${f.nom}${f.domaine?" ("+f.domaine+")":""}</option>`).join("");
+    fournisseurs.map(f=>`<option value="${f.id}" ${f.id===valeurActuelle?"selected":""}>${_rlEsc(f.nom)}${f.domaine?" ("+f.domaine+")":""}</option>`).join("");
 }
 
 document.getElementById("modal-fournisseur").addEventListener("click",function(e){if(e.target===this)closeModal("modal-fournisseur");});
@@ -7491,11 +7610,11 @@ function saveMO(){
     if(!pn){ erreur = "Une prestation a un prix mais pas de libellé."; return; }
     const prix = pp===""?"":parseFloat(pp);
     if(pp!=="" && (!isFinite(prix) || prix<0)){ erreur = "Prix invalide pour la prestation « "+pn+" »."; return; }
-    prestations.push({ id:"mop_"+Date.now()+"_"+i+"_"+Math.random().toString(36).slice(2,6), nom:pn, prix, unite:pu });
+    prestations.push({ id:uid("mop")+"_"+i+"_"+Math.random().toString(36).slice(2,6), nom:pn, prix, unite:pu });
   });
   if(erreur){ alert(erreur); return; }
   const item = {
-    id: editId || "mo_"+Date.now()+"_"+Math.random().toString(36).slice(2,6),
+    id: editId || uid("mo")+"_"+Math.random().toString(36).slice(2,6),
     nom,
     specialite:  document.getElementById("mo-specialite").value.trim(),
     contact:     document.getElementById("mo-contact").value.trim(),
@@ -7529,7 +7648,7 @@ function importMOJSON(e, kind){
     try{
       const d = JSON.parse(ev.target.result);
       if(Array.isArray(d)){
-        DB[cfg.cle] = d.filter(x=>x && typeof x==="object").map(x=>({...x, id:x.id||"mo_"+Date.now()+"_"+Math.random().toString(36).slice(2,6), prestations:Array.isArray(x.prestations)?x.prestations:[]}));
+        DB[cfg.cle] = d.filter(x=>x && typeof x==="object").map(x=>({...x, id:x.id||uid("mo")+"_"+Math.random().toString(36).slice(2,6), prestations:Array.isArray(x.prestations)?x.prestations:[]}));
         save(); alert("Import réussi ! "+DB[cfg.cle].length+" "+cfg.pluriel+".");
       } else alert("Format invalide : une liste JSON est attendue.");
     }catch{ alert("Erreur de lecture du fichier."); }
@@ -7594,7 +7713,7 @@ function renderMatieres(){
         const best = getMatiereMeilleurPrix(m);
         const frs = best.fournisseurId ? (DB.fournisseurs||[]).find(f=>f.id===best.fournisseurId) : null;
         return `<tr>
-          <td style="font-weight:600;color:var(--tx)">${m.nom||"—"}</td>
+          <td style="font-weight:600;color:var(--tx)">${_rlEsc(m.nom||"—")}</td>
           <td><span class="pb pb-mid" style="font-size:10px">${m.categorie||"Autre"}</span></td>
           <td style="font-size:11px;color:var(--tx2)">${m.unite||"—"}</td>
           <td style="font-family:var(--mono);color:var(--gd2);font-weight:700">${best.min?fmtAr(best.min):"—"}</td>
@@ -7622,7 +7741,7 @@ function buildMatiereFournisseurDOM(){
   }
   container.innerHTML = _mpLignes.map((l,i)=>{
     const fournisseurOptions = `<option value="">— Fournisseur —</option>` +
-      (DB.fournisseurs||[]).map(f=>`<option value="${f.id}" ${f.id===l.fournisseurId?"selected":""}>${f.nom}</option>`).join("");
+      (DB.fournisseurs||[]).map(f=>`<option value="${f.id}" ${f.id===l.fournisseurId?"selected":""}>${_rlEsc(f.nom)}</option>`).join("");
     return `<div class="ligne-cmd-row" data-mp-idx="${i}" style="display:grid;grid-template-columns:1fr 100px 110px 1fr 26px;gap:5px;align-items:center;margin-bottom:5px">
       <select class="inp" style="padding:4px 5px;font-size:11px" onchange="updateMatiereFournisseurLigne(${i},'fournisseurId',this.value)">
         ${fournisseurOptions}
@@ -7639,7 +7758,7 @@ function buildMatiereFournisseurDOM(){
 }
 
 function addMatiereFournisseurLigne(){
-  _mpLignes.push({id:"mpx_"+Date.now()+"_"+Math.random().toString(36).slice(2,7), fournisseurId:"", prixUnitaire:0, date:today(), notes:""});
+  _mpLignes.push({id:uid("mpx")+"_"+Math.random().toString(36).slice(2,7), fournisseurId:"", prixUnitaire:0, date:today(), notes:""});
   buildMatiereFournisseurDOM();
 }
 
@@ -7681,7 +7800,7 @@ function saveMatiere(){
   const nom    = document.getElementById("matiere-nom").value.trim();
   if(!nom){alert("Le nom de la matière est obligatoire.");return;}
   const matiere = {
-    id:        editId||"mp_"+Date.now(),
+    id:        editId||uid("mp"),
     nom,
     categorie: document.getElementById("matiere-categorie").value,
     unite:     document.getElementById("matiere-unite").value.trim(),
@@ -7830,7 +7949,7 @@ function renderBudget(){
         <div>
           <div style="font-weight:600;font-size:13px">
             <span style="color:${cmdCol.bg};font-family:var(--mono);margin-right:6px">#${c.id}</span>
-            <span style="color:var(--tx)">${c.client}</span>
+            <span style="color:var(--tx)">${_rlEsc(c.client)}</span>
           </div>
           <div style="font-family:var(--mono);font-size:10px;color:var(--tx3)">${(c.articles||"").slice(0,60)}</div>
         </div>
@@ -7900,7 +8019,7 @@ function renderBudgetRecap(cmds){
     const on=!off.has(x.c.id), col=getCmdColor(x.c.id);
     return `<tr style="border-top:1px solid var(--br);${on?"":"opacity:.45"}">
       <td style="${td}width:30px"><input type="checkbox" ${on?"checked":""} onchange="toggleBudgetRecap('${x.c.id}',this.checked)"></td>
-      <td style="${td}"><span style="color:${col.bg};font-family:var(--mono);margin-right:6px">#${x.c.id}</span><strong style="color:var(--tx)">${x.c.client||"—"}</strong>
+      <td style="${td}"><span style="color:${col.bg};font-family:var(--mono);margin-right:6px">#${x.c.id}</span><strong style="color:var(--tx)">${_rlEsc(x.c.client||"—")}</strong>
         <div style="font-family:var(--mono);font-size:10px;color:var(--tx3)">${(x.c.articles||"").slice(0,50)}</div></td>
       <td style="${td}text-align:right;font-family:var(--mono);color:var(--tx2)">${fmt(x.t.totalPrevu)}</td>
       <td style="${td}text-align:right;font-family:var(--mono);color:var(--gr3)">${fmt(x.t.totalPaye)}</td>
@@ -7909,7 +8028,7 @@ function renderBudgetRecap(cmds){
   }).join("");
 
   const lignesArt=artList.map(a=>`<tr style="border-top:1px solid var(--br)">
-      <td style="${td}color:var(--tx);font-weight:500">${a.article}</td>
+      <td style="${td}color:var(--tx);font-weight:500">${_rlEsc(a.article)}</td>
       <td style="${td}text-align:center;font-family:var(--mono);color:var(--tx2)">${a.qty||"—"}</td>
       <td style="${td}text-align:center;font-family:var(--mono);color:var(--tx3)">${a.cmds.size}</td>
       <td style="${td}text-align:right;font-family:var(--mono);font-weight:700;color:var(--rd2)">${fmt(a.reste)}</td>
@@ -7972,7 +8091,7 @@ function renderBudgetDetailHtml(c, t){
     const reste = l.totalPrevu - l.montantPaye;
     const artEsc = l.article.replace(/'/g,"\\'");
     return `<tr style="border-top:1px solid var(--br)">
-      <td style="padding:8px 16px;color:var(--tx);font-weight:500">${l.article}</td>
+      <td style="padding:8px 16px;color:var(--tx);font-weight:500">${_rlEsc(l.article)}</td>
       <td style="padding:8px 16px;text-align:right;font-family:var(--mono);color:var(--tx2)">${fmtAr(l.pu)}</td>
       <td style="padding:8px 16px;text-align:center;font-family:var(--mono);color:var(--tx2)">${l.qtyTotal}</td>
       <td style="padding:8px 16px;text-align:right;font-family:var(--mono);font-weight:700;color:var(--gd2)">${fmt(l.totalPrevu)}</td>
@@ -8098,7 +8217,7 @@ function openModalVente(id){
   const sel = document.getElementById("vente-prix-id");
   if(sel){
     sel.innerHTML = `<option value="">— Choisir un produit —</option>`+
-      (DB.prix||[]).map(p=>`<option value="${p.id}">${p.nom}</option>`).join("");
+      (DB.prix||[]).map(p=>`<option value="${p.id}">${_rlEsc(p.nom)}</option>`).join("");
   }
   document.getElementById("vente-modal-title").textContent = id?"Modifier la vente":"Nouvelle vente directe";
   document.getElementById("vente-edit-id").value = id||"";
@@ -8131,7 +8250,7 @@ function saveVente(){
   const qty     = parseFloat(document.getElementById("vente-qty").value)||1;
   const article = document.getElementById("vente-article").value.trim();
   const date    = document.getElementById("vente-date").value;
-  if(!pu||!date){ alert("Prix unitaire et date obligatoires."); return; }
+  if(!pu||pu<=0||qty<=0||!date){ alert("Prix unitaire, quantité (positifs) et date obligatoires."); return; }
   const prixId = document.getElementById("vente-prix-id").value||"";
 
   // Calcul coût unitaire (matières + MOE moyen des ordres de production récents pour ce produit)
@@ -8155,7 +8274,7 @@ function saveVente(){
   const margeBrute = Math.round((pu - coutUnitaire) * qty);
 
   const vente = {
-    id:      editId||"vd_"+Date.now(),
+    id:      editId||uid("vd"),
     canal:   document.getElementById("vente-canal").value,
     date,
     prixId,
@@ -8222,15 +8341,15 @@ function renderVentesDirectesPage(){
       const hasCout = coutProd > 0;
       return `<tr>
         <td style="font-family:var(--mono);font-size:11px;color:var(--tx3)">${v.date||""}</td>
-        <td style="font-weight:500;color:var(--tx)">${v.article||"—"}</td>
-        <td><span style="font-size:11px">${icon} ${v.canal||""}</span></td>
+        <td style="font-weight:500;color:var(--tx)">${_rlEsc(v.article||"—")}</td>
+        <td><span style="font-size:11px">${icon} ${_rlEsc(v.canal||"")}</span></td>
         <td style="font-family:var(--mono);color:var(--gd2)">${fmtAr(v.pu||0)}</td>
         <td style="font-family:var(--mono);text-align:center;color:var(--tx2)">${v.qty||1}</td>
         <td style="font-family:var(--mono);font-weight:700;color:var(--gd2)">${fmtAr(v.total||0)}</td>
         <td style="font-family:var(--mono);color:var(--am2)">${hasCout?fmtAr(coutProd):"—"}</td>
         <td style="font-family:var(--mono);font-weight:700;color:${margeBrute>=0?"var(--gr3)":"var(--rd2)"}">${hasCout?fmtAr(margeBrute):"—"}</td>
         <td style="font-family:var(--mono);font-weight:700;color:${margeNette>=0?"var(--cy2)":"var(--rd2)"}">${hasCout?fmtAr(margeNette):"—"}</td>
-        <td style="font-size:11px;color:var(--tx3)">${v.notes||""}</td>
+        <td style="font-size:11px;color:var(--tx3)">${_rlEsc(v.notes||"")}</td>
         <td><button class="btn-sm" onclick="openModalVente('${v.id}')" style="padding:2px 7px;font-size:10px">✎</button></td>
       </tr>`;
     }).join("") : `<tr><td colspan="11" class="empty">Aucune vente directe — cliquez "+ Nouvelle vente"</td></tr>`;
@@ -8316,7 +8435,7 @@ function renderBenefices(){
             : `<span style="font-size:9px;background:var(--gdd);color:var(--gd2);padding:1px 5px;border-radius:4px">Commande</span>`;
           return `<tr>
             <td style="font-family:var(--mono);color:var(--gd2);font-weight:700">#${c.id} ${typeBadge}</td>
-            <td style="font-weight:500;color:var(--tx)">${c.client}</td>
+            <td style="font-weight:500;color:var(--tx)">${_rlEsc(c.client)}</td>
             <td style="font-size:11px;color:var(--tx2);max-width:160px">${(c.articles||"").slice(0,50)}</td>
             <td style="font-family:var(--mono);font-size:10px;color:var(--tx3)">${c.date||""}</td>
             <td style="font-family:var(--mono);color:var(--gd2)">${fmt(c.ca)}</td>
@@ -8356,7 +8475,7 @@ function renderBenefices(){
         const benef = hasPrixConfig&&a.cout>0 ? a.ca - a.cout : null;
         const taux  = a.ca>0&&benef!==null ? Math.round(benef/a.ca*100) : null;
         return `<tr>
-          <td style="font-weight:500;color:var(--tx)">${a.nom}</td>
+          <td style="font-weight:500;color:var(--tx)">${_rlEsc(a.nom)}</td>
           <td style="font-family:var(--mono);color:var(--tx2);text-align:center">${a.qty}</td>
           <td style="font-family:var(--mono);color:var(--gd2)">${fmt(a.ca)}</td>
           <td style="font-family:var(--mono);color:var(--rd2)">${hasPrixConfig&&a.cout>0?fmt(a.cout):"—"}</td>
@@ -8379,7 +8498,7 @@ function renderBenefices(){
         const reste = Math.max(0,(c.montant||0)-(c.acompte||0));
         return `<tr>
           <td style="font-family:var(--mono);color:var(--gd2)">#${c.id}</td>
-          <td style="font-weight:500;color:var(--tx)">${c.client}</td>
+          <td style="font-weight:500;color:var(--tx)">${_rlEsc(c.client)}</td>
           <td style="font-size:11px;color:var(--tx2)">${(c.articles||"").slice(0,50)}</td>
           <td style="font-family:var(--mono);color:var(--gd2)">${fmt(c.montant||0)}</td>
           <td style="font-family:var(--mono);color:var(--gr3)">${fmt(c.acompte||0)}</td>
@@ -8466,7 +8585,7 @@ function deleteKPIMonth(mk){
 }
 function get6Months(){
   const months=[]; const now=new Date();
-  for(let i=5;i>=0;i--){ const d=new Date(now); d.setMonth(d.getMonth()-i); months.push(d.toISOString().slice(0,7)); }
+  for(let i=5;i>=0;i--){ const d=new Date(now); d.setMonth(d.getMonth()-i); months.push(localISO(d).slice(0,7)); }
   return months;
 }
 function buildCharts(){
@@ -8678,7 +8797,7 @@ function renderSoldesDepart(){
     <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--br);font-size:12px">
       <span style="font-family:var(--mono);color:var(--gd2);min-width:80px">${getMoisLabel(sd.mois)}</span>
       <span style="font-family:var(--mono);font-weight:700;color:var(--gr3)">${fmt(sd.montant)} Ar</span>
-      <span style="color:var(--tx3);flex:1">${sd.note||""}</span>
+      <span style="color:var(--tx3);flex:1">${_rlEsc(sd.note||"")}</span>
       <button onclick="deleteSoldeDepart('${sd.mois}')" style="background:none;border:none;color:var(--rd2);cursor:pointer;font-size:14px" title="Supprimer">×</button>
     </div>`).join("");
 }
@@ -8713,7 +8832,7 @@ function renderReconciliationList(){
       <span style="color:var(--tx3)">Calculé : <span style="font-family:var(--mono);color:var(--vi2)">${fmt(r.soldeCalcule)}</span></span>
       <span style="color:var(--tx3)">Réel : <span style="font-family:var(--mono);color:var(--bl2)">${fmt(r.soldeReel)}</span></span>
       <span style="color:var(--tx3)">Écart : <span style="font-family:var(--mono);font-weight:700;color:${r.ecart>=0?"var(--gr3)":"var(--rd2)"}">${r.ecart>=0?"+":""}${fmt(r.ecart)}</span></span>
-      <span style="color:var(--tx3);flex:1;font-style:italic">${r.note||""}</span>
+      <span style="color:var(--tx3);flex:1;font-style:italic">${_rlEsc(r.note||"")}</span>
       <button onclick="deleteReconciliation('${r.mois}')" style="background:none;border:none;color:var(--rd2);cursor:pointer;font-size:14px" title="Supprimer">×</button>
     </div>`).join("");
 }
@@ -8999,7 +9118,7 @@ function genererFacture(cmdId, type='facture'){
     ? lignes.map(l=>{
         const details=l.details||l.description||'';
         return `<tr>
-          <td style="font-family:sans-serif;font-size:11px">${l.article||l.produit||'Article'}${details?`<br><span style="font-size:10px;color:#888">${details}</span>`:''}</td>
+          <td style="font-family:sans-serif;font-size:11px">${_rlEsc(l.article||l.produit||'Article')}${details?`<br><span style="font-size:10px;color:#888">${details}</span>`:''}</td>
           <td style="text-align:center;font-family:sans-serif;font-size:11px">${l.qty||1}</td>
           <td style="text-align:right;font-family:monospace;font-size:11px">${(l.pu||0).toLocaleString('fr-FR')} Ar</td>
           <td style="text-align:right;font-family:monospace;font-size:11px">${((l.pu||0)*(l.qty||1)).toLocaleString('fr-FR')} Ar</td>
@@ -9113,7 +9232,7 @@ function _enregistrerFactureHistorique(cmdId, ref, type){
   if(!exists){
     const c=DB.commandes.find(x=>x.id===cmdId);
     DB.facturesHistorique.unshift({
-      id:'fh_'+Date.now(),
+      id:uid("fh"),
       cmdId, ref, type,
       client:c?.client||'',
       montant:c?.montant||0,
@@ -9165,7 +9284,7 @@ function ouvrirModalSupprFactHist(factId){
 
   document.getElementById('msf-ref').textContent=f.ref;
   document.getElementById('msf-sub').textContent=
-    `Facture ${f.type} pour ${f.client} · commande #${f.cmdId} · émise le ${f.date}`;
+    `Facture ${f.type} pour ${_rlEsc(f.client)} · commande #${f.cmdId} · émise le ${f.date}`;
 
   // Si déjà annulée → juste proposer effacement définitif
   if(f.statut==='annulee'){
@@ -9206,7 +9325,7 @@ function msfOnChange(){
       .sort((a,b)=>parseInt((a.ref||'').split('-')[1])-parseInt((b.ref||'').split('-')[1]));
     const ex=impactees.slice(0,2).map(x=>{
       const seq=parseInt((x.ref||'').split('-')[1]||'0');
-      return `${x.ref} → …-${String(seq-1).padStart(3,'0')}`;
+      return `${_rlEsc(x.ref)} → …-${String(seq-1).padStart(3,'0')}`;
     }).join(', ');
     document.getElementById('msf-renum-desc').textContent=
       `${impactees.length} facture(s) seraient décalées : ${ex}${impactees.length>2?'…':''}`;
@@ -9288,10 +9407,10 @@ function renderFactures(){
       const annulee=f.statut==='annulee';
       const refStyle=annulee?'text-decoration:line-through;color:var(--tx3)':'font-weight:700;color:var(--gd2)';
       return `<tr style="${annulee?'opacity:0.6':''}">
-        <td style="font-family:var(--mono);font-size:11px;${refStyle}">${f.ref}</td>
+        <td style="font-family:var(--mono);font-size:11px;${refStyle}">${_rlEsc(f.ref)}</td>
         <td><span class="cmd-status ${annulee?'cs-cancelled':typeCls[f.type]||'cs-new'}">${typeLabels[f.type]||f.type}</span></td>
         <td style="font-family:var(--mono)">#${f.cmdId}</td>
-        <td>${f.client}</td>
+        <td>${_rlEsc(f.client)}</td>
         <td style="font-family:var(--mono)">${(f.montant||0).toLocaleString('fr-FR')} Ar</td>
         <td style="font-size:11px;color:var(--tx3)">${f.date}</td>
         <td style="font-size:11px">${annulee?'<span style="color:var(--rd2)">✗ Annulée</span>':'<span style="color:var(--gr3)">✓ Active</span>'}</td>
@@ -9413,7 +9532,7 @@ function exportTableCSV(tableId, filename){
       if(typeof parsed === "object"){
         return String(parsed.value).replace(".",",");
       }
-      txt = parsed;
+      txt = csvSafe(parsed);
       if(txt.includes(",") || txt.includes('"')) txt = '"'+txt.replace(/"/g,'""')+'"';
       return txt;
     }).join(",");
@@ -9439,7 +9558,7 @@ function exportTableXLSX(tableId, filename){
       const txt = c.innerText.replace(/\n/g," ").trim();
       const parsed = parseCellValue(txt);
       if(typeof parsed === "object") return parsed.value;
-      return txt;
+      return csvSafe(txt);
     });
     aoa.push(line);
   });
@@ -9913,7 +10032,7 @@ function calcPrixLive(){
       const pct = elPct && elPct.value !== "" ? parseFloat(elPct.value)||0 : (env.pct||0);
       const contrib = Math.round(margeAr * pct / 100);
       contribTotal += contrib;
-      if(contrib > 0) contribDetail.push(`${env.nom}: ${fmtAr(contrib)}`);
+      if(contrib > 0) contribDetail.push(`${_rlEsc(env.nom)}: ${fmtAr(contrib)}`);
     });
   }
   const margeNettePiece = benefice - contribTotal;
@@ -10008,7 +10127,7 @@ function savePrixProduit(){
     if(el&&el.value!=="") enveloppesPct[env.id]=parseFloat(el.value)||0;
   });
   const p={
-    id:       editId||"px_"+Date.now(),
+    id:       editId||uid("px"),
     nom,
     grammage: document.getElementById("pm-grammage").value.trim(),
     matieres: _pmLignes.map(l=>({...l})),
@@ -10060,7 +10179,7 @@ function renderPrix(){
   document.getElementById("prix-table-totals").textContent="CA potentiel: "+fmtAr(totals.prixVente)+" | Benefice total: "+fmtAr(totals.benefice);
   document.getElementById("prix-comparison-body").innerHTML=sortPrixList(prods).map(p=>{
     const r=calcProduit(p); const bc=getPrixBadgeClass(r.tauxBenef);
-    return `<tr><td>${p.nom||"—"}</td><td style="color:var(--tx3)">${p.grammage||"—"}</td><td>${fmtAr(r.tissu)}</td><td>${fmtAr(r.moe)}</td><td>${fmtAr(r.impression)}</td><td>${fmtAr(r.divers)}</td><td style="color:var(--rd2);font-weight:600">${fmtAr(r.cout)}</td><td>${fmtAr(r.margeAr)}</td><td style="color:var(--gd2);font-weight:600">${fmtAr(r.prixVente)}</td><td style="color:var(--gr3)">${fmtAr(r.benefice)}</td><td><span class="prix-badge-benef ${bc}">${r.tauxBenef}%</span></td><td style="white-space:nowrap"><button class="btn-sm" onclick="editPrixProduit('${p.id}')" style="padding:2px 6px;font-size:10px">✎</button> <button class="btn-sm danger" onclick="deletePrixProduitDirect('${p.id}')" style="padding:2px 6px;font-size:10px">×</button></td></tr>`;
+    return `<tr><td>${_rlEsc(p.nom||"—")}</td><td style="color:var(--tx3)">${p.grammage||"—"}</td><td>${fmtAr(r.tissu)}</td><td>${fmtAr(r.moe)}</td><td>${fmtAr(r.impression)}</td><td>${fmtAr(r.divers)}</td><td style="color:var(--rd2);font-weight:600">${fmtAr(r.cout)}</td><td>${fmtAr(r.margeAr)}</td><td style="color:var(--gd2);font-weight:600">${fmtAr(r.prixVente)}</td><td style="color:var(--gr3)">${fmtAr(r.benefice)}</td><td><span class="prix-badge-benef ${bc}">${r.tauxBenef}%</span></td><td style="white-space:nowrap"><button class="btn-sm" onclick="editPrixProduit('${p.id}')" style="padding:2px 6px;font-size:10px">✎</button> <button class="btn-sm danger" onclick="deletePrixProduitDirect('${p.id}')" style="padding:2px 6px;font-size:10px">×</button></td></tr>`;
   }).join("");
 }
 
@@ -10073,7 +10192,7 @@ function renderEnvInputsPrix(enveloppesPct){
   section.style.display="block";
   container.innerHTML = envs.map(env=>`
     <div class="fg">
-      <label class="lbl">${env.nom}<span style="font-family:var(--mono);font-size:9px;color:var(--tx3);display:block">Défaut: ${env.pct||0}% — laisser vide pour utiliser le défaut</span></label>
+      <label class="lbl">${_rlEsc(env.nom)}<span style="font-family:var(--mono);font-size:9px;color:var(--tx3);display:block">Défaut: ${env.pct||0}% — laisser vide pour utiliser le défaut</span></label>
       <input type="number" class="inp" id="pm-env-${env.id}" placeholder="${env.pct||0}" min="0" max="100" step="0.5" value="${enveloppesPct[env.id]!==undefined?enveloppesPct[env.id]:''}">
     </div>`).join("");
 }
@@ -10139,7 +10258,7 @@ function exportPrixCSV(){
   if(!DB.prix.length){alert("Aucun produit a exporter.");return;}
   const rows=[["Produit","Grammage","Tissu","MOE","Impression","Divers","Cout total","Marge Ar","Prix vente","Benefice","Taux benefice %"]];
   DB.prix.forEach(p=>{const r=calcProduit(p);rows.push([p.nom,p.grammage,r.tissu,r.moe,r.impression,r.divers,r.cout,Math.round(r.margeAr),Math.round(r.prixVente),Math.round(r.benefice),r.tauxBenef]);});
-  const csv=rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\n");
+  const csv=rows.map(r=>r.map(v=>'"'+String(csvSafe(v)).replace(/"/g,'""')+'"').join(",")).join("\n");
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download=BSLUG()+"_prix_marges_"+today()+".csv";a.click();
 }
 
@@ -10198,7 +10317,7 @@ function openModalOrdreProd(){
   const sel = document.getElementById("op-stock-item");
   if(sel){
     sel.innerHTML = '<option value="">— Sélectionner un produit du stock —</option>' +
-      (DB.stock?.items||[]).map(si=>`<option value="${si.id}">${si.nom} ${si.couleur?'— '+si.couleur:''} ${si.taille?'('+si.taille+')':''}</option>`).join("");
+      (DB.stock?.items||[]).map(si=>`<option value="${si.id}">${_rlEsc(si.nom)} ${si.couleur?'— '+si.couleur:''} ${si.taille?'('+si.taille+')':''}</option>`).join("");
   }
   document.getElementById("op-qty").value="";
   document.getElementById("op-date").value=today();
@@ -10280,7 +10399,7 @@ function confirmerOrdreProd(){
   // Enregistrer l'ordre de production
   if(!DB.ordresProduction) DB.ordresProduction=[];
   const ordre = {
-    id:"op_"+Date.now(), date, stockItemId:itemId, stockItemNom:stockItem.nom,
+    id:uid("op"), date, stockItemId:itemId, stockItemNom:stockItem.nom,
     qty, prodType: externe?"externe":"interne",
     moeExternePU:moePU, moeExterneNom:moeNom, moeExterneTotal:coutMoeTotal,
     coutMatieres:coutMatieresTotal, coutTotal, coutUnitaire
@@ -10300,14 +10419,14 @@ function confirmerOrdreProd(){
   stockItem.prixRevient = nouveauPrixRevient;
 
   DB.stock.mouvements.push({
-    id:"sm_"+Date.now(), itemId:stockItem.id, type:"entree", qty, date,
+    id:uid("sm"), itemId:stockItem.id, type:"entree", qty, date,
     motif:"Production"+(externe?" externe — "+moeNom:" interne")+" (ordre #"+ordre.id.slice(-4)+")"
   });
 
   // Sortie de caisse : coût total de production = charge (visible dans Charges MVG comme une dépense de production)
   if(!DB.charges) DB.charges=[];
   DB.charges.push({
-    id:"ch_"+Date.now(), type:"variable", cat:"Production stock",
+    id:uid("ch"), type:"variable", cat:"Production stock",
     montant:coutTotal, date, heure:_hmNow(),
     desc:"Production "+qty+"x "+stockItem.nom+(externe?" (MOE externe: "+moeNom+")":" (MOE interne)")
   });
@@ -10365,8 +10484,8 @@ function renderStock(){
   const alertCrit = itemsWithQty.filter(i=>i.status==="rupture"||i.status==="critique");
   const alertFaib = itemsWithQty.filter(i=>i.status==="faible");
   let alertHTML = "";
-  if(alertCrit.length) alertHTML += `<div class="alert danger" style="margin-bottom:6px"><span style="font-size:14px;flex-shrink:0">⚠</span><div><strong>${alertCrit.length} produit(s) en rupture ou stock critique</strong>${alertCrit.map(i=>`${i.nom} (${i.taille||""} ${i.couleur||""}) : ${i.qty} pcs`).join(" · ")}</div></div>`;
-  if(alertFaib.length) alertHTML += `<div class="alert warn"><span style="font-size:14px;flex-shrink:0">○</span><div><strong>${alertFaib.length} produit(s) en stock faible</strong>${alertFaib.map(i=>`${i.nom} : ${i.qty} pcs`).join(" · ")}</div></div>`;
+  if(alertCrit.length) alertHTML += `<div class="alert danger" style="margin-bottom:6px"><span style="font-size:14px;flex-shrink:0">⚠</span><div><strong>${alertCrit.length} produit(s) en rupture ou stock critique</strong>${alertCrit.map(i=>`${_rlEsc(i.nom)} (${i.taille||""} ${i.couleur||""}) : ${i.qty} pcs`).join(" · ")}</div></div>`;
+  if(alertFaib.length) alertHTML += `<div class="alert warn"><span style="font-size:14px;flex-shrink:0">○</span><div><strong>${alertFaib.length} produit(s) en stock faible</strong>${alertFaib.map(i=>`${_rlEsc(i.nom)} : ${i.qty} pcs`).join(" · ")}</div></div>`;
   document.getElementById("stock-alertes").innerHTML = alertHTML;
 
   // Dot sidebar
@@ -10375,7 +10494,7 @@ function renderStock(){
 
   // Filtre
   let filtered = itemsWithQty.filter(i => {
-    if(search && !smartMatch(`${i.nom} ${i.ref||""} ${i.categorie||""} ${i.couleur||""} ${i.taille||""}`,search)) return false;
+    if(search && !smartMatch(`${_rlEsc(i.nom)} ${_rlEsc(i.ref||"")} ${i.categorie||""} ${i.couleur||""} ${i.taille||""}`,search)) return false;
     if(stockFilter==="tout") return true;
     if(stockFilter==="critique") return i.status==="critique"||i.status==="rupture";
     if(stockFilter==="faible") return i.status==="faible";
@@ -10403,9 +10522,9 @@ function renderStock(){
           <div style="flex:1;min-width:0">
             <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px">
               <span class="cat-dot" style="background:${dot}"></span>
-              <div class="stock-item-name">${item.nom}</div>
+              <div class="stock-item-name">${_rlEsc(item.nom)}</div>
             </div>
-            <div class="stock-item-ref">${item.ref||item.categorie||""}${item.taille?" · "+item.taille:""}${item.couleur?" · "+item.couleur:""}</div>
+            <div class="stock-item-ref">${_rlEsc(item.ref||item.categorie||"")}${item.taille?" · "+item.taille:""}${item.couleur?" · "+item.couleur:""}</div>
           </div>
           <div class="stock-badges">
             <span class="stock-badge ${statusBadgeCls}">${statusLabel}</span>
@@ -10546,13 +10665,13 @@ function updateMouvProductSelect(){
   const sel = document.getElementById("mouv-produit-id"); if(!sel)return;
   const cur = sel.value;
   sel.innerHTML = `<option value="">-- Sélectionner un produit --</option>` +
-    DB.stock.items.map(i=>`<option value="${i.id}">${i.nom}${i.taille?" ("+i.taille+")":""}${i.couleur?" — "+i.couleur:""} — ${getQtyActuelle(i.id)} ${i.unite||"pcs"}</option>`).join("");
+    DB.stock.items.map(i=>`<option value="${i.id}">${_rlEsc(i.nom)}${i.taille?" ("+i.taille+")":""}${i.couleur?" — "+i.couleur:""} — ${getQtyActuelle(i.id)} ${i.unite||"pcs"}</option>`).join("");
   if(cur) sel.value=cur;
 
   const selHist = document.getElementById("hist-filter-produit"); if(!selHist)return;
   const curH = selHist.value;
   selHist.innerHTML = `<option value="">Tous les produits</option>` +
-    DB.stock.items.map(i=>`<option value="${i.id}">${i.nom}${i.taille?" ("+i.taille+")":""}</option>`).join("");
+    DB.stock.items.map(i=>`<option value="${i.id}">${_rlEsc(i.nom)}${i.taille?" ("+i.taille+")":""}</option>`).join("");
   if(curH) selHist.value=curH;
 }
 
@@ -10631,7 +10750,7 @@ function openAjustement(itemId){
   const item = DB.stock.items.find(i=>i.id===itemId); if(!item)return;
   const qty = getQtyActuelle(itemId);
   document.getElementById("ajust-item-id").value=itemId;
-  document.getElementById("ajust-info").innerHTML=`<div style="font-size:13px;font-weight:600;color:var(--tx)">${item.nom}</div><div style="font-family:var(--mono);font-size:11px;color:var(--tx3);margin-top:3px">Stock actuel : <span style="color:var(--gd2);font-weight:700">${qty} ${item.unite||"pcs"}</span></div>`;
+  document.getElementById("ajust-info").innerHTML=`<div style="font-size:13px;font-weight:600;color:var(--tx)">${_rlEsc(item.nom)}</div><div style="font-family:var(--mono);font-size:11px;color:var(--tx3);margin-top:3px">Stock actuel : <span style="color:var(--gd2);font-weight:700">${qty} ${item.unite||"pcs"}</span></div>`;
   document.getElementById("ajust-qty-absolue").value="";
   document.getElementById("ajust-qty-relative").value="";
   document.getElementById("ajust-motif-preset").value="";
@@ -10733,7 +10852,7 @@ function renderHistorique(){
       <td><span class="mouv-type ${typeMouvCls[m.type]||""} ${annuleCls}" style="display:inline-flex">${typeIcon[m.type]||"?"}</span> <span style="font-family:var(--mono);font-size:10px;color:var(--tx3)">${typeLabel[m.type]||m.type}</span></td>
       <td><span class="mouv-qty ${qtyCls}" style="${m.annule?"text-decoration:line-through":""}">${qtyStr}</span></td>
       <td style="font-family:var(--mono);font-size:11px;color:var(--gd2)">${m.qtyApres}</td>
-      <td style="font-size:11px;color:var(--tx3);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${m.motif||""}">${m.annule?"[ANNULÉ] ":""} ${m.motif||"—"}</td>
+      <td style="font-size:11px;color:var(--tx3);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${_rlEsc(m.motif||"")}">${m.annule?"[ANNULÉ] ":""} ${_rlEsc(m.motif||"—")}</td>
       <td>${m.annule?`<span class="mouv-annule-btn annule">Annulé</span>`:`<button class="mouv-annule-btn" onclick="annulerMouvement('${m.id}')" title="Annuler ce mouvement">Annuler</button>`}</td>
     </tr>`;
   }).join("");
@@ -10767,7 +10886,7 @@ function exportStockCSV(){
     const status=getStockStatus(item,qty);
     rows.push([item.ref||"",item.nom,item.categorie||"",item.taille||"",item.couleur||"",qty,item.unite||"pièces",item.seuilFaible||5,item.seuilCritique||2,item.prixRevient||0,item.prixVente||0,qty*(item.prixRevient||0),status]);
   });
-  const csv=rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\n");
+  const csv=rows.map(r=>r.map(v=>'"'+String(csvSafe(v)).replace(/"/g,'""')+'"').join(",")).join("\n");
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download=BSLUG()+"_stock_"+today()+".csv";a.click();
 }
 
@@ -10850,7 +10969,7 @@ function renderVentesDirectes(data) {
 
   // Ajouter les commandes livrées du dashboard si dispo
   const cmdCA = (DB.commandes || [])
-    .filter(c => c.statut === "delivered" && parseVenteDate(c.date_commande || c.date) >= borne)
+    .filter(c => (c.statut === "delivered" || c.statut === "soldee") && parseVenteDate(c.date_commande || c.date) >= borne)
     .reduce((s, c) => s + (c.montant || 0), 0);
 
   // ── KPIs globaux ──
@@ -10968,7 +11087,7 @@ function prixRenderDetail(){
   const r=calcProduit(p), bc=getPrixBadgeClass(r.tauxBenef);
   el.innerHTML=`<div class="prix-card" style="max-width:560px">
     <div class="prix-card-header">
-      <div><div class="prix-card-name">${p.nom||"Produit"}</div><div style="font-family:var(--mono);font-size:10px;color:var(--tx3);margin-top:2px">${p.grammage||"—"}</div></div>
+      <div><div class="prix-card-name">${_rlEsc(p.nom||"Produit")}</div><div style="font-family:var(--mono);font-size:10px;color:var(--tx3);margin-top:2px">${p.grammage||"—"}</div></div>
       <div style="display:flex;gap:5px"><span class="prix-badge-benef ${bc}">${r.tauxBenef}%</span>
         <button class="btn-sm" onclick="editPrixProduit('${p.id}')" style="padding:3px 7px;font-size:10px">✎</button>
         <button class="btn-sm danger" onclick="deletePrixProduitDirect('${p.id}')" style="padding:3px 7px;font-size:10px">×</button></div>
@@ -11078,5 +11197,6 @@ BK.init();
 </script>
 <script src="mvg_options.js"></script>
 <script src="mvg_mobile.js"></script>
+<script src="mvg_secure.js"></script>
 </body>
 </html>

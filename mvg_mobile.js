@@ -183,9 +183,13 @@
     return 'Erreur réseau : ' + (e && e.message ? e.message : e);
   }
 
+  var BASE_KEY = 'mvg_sync_base';
+  function getBase() { try { var b = JSON.parse(localStorage.getItem(BASE_KEY) || 'null'); return b && typeof b === 'object' ? b : null; } catch (e) { return null; } }
+  function setBase(d) { try { localStorage.setItem(BASE_KEY, JSON.stringify(d)); } catch (e) { try { localStorage.removeItem(BASE_KEY); } catch (e2) { /* ignore */ } } }
+
   function replaceLocal(data, newCfg) {
     try { localStorage.setItem('mvg_v5_avant_sync', localStorage.getItem(KEY) || ''); } catch (e) { /* ignore */ }
-    localStorage.setItem(KEY, JSON.stringify(data));
+    localStorage.setItem(KEY, JSON.stringify(data)); setBase(data);
     newCfg.lastMod = data._mod || 0; newCfg.lastSync = Date.now(); saveCfg(newCfg);
     toast('Données cloud chargées ✓');
     setTimeout(function () { location.reload(); }, 500);
@@ -197,7 +201,7 @@
     return encryptObj(snapshot, c.pass).then(function (env) {
       return writeGist(c.gistId, env, c.token);
     }).then(function (id) {
-      c.gistId = id; c.lastMod = snapshot._mod; c.lastSync = Date.now(); saveCfg(c);
+      c.gistId = id; c.lastMod = snapshot._mod; c.lastSync = Date.now(); saveCfg(c); setBase(snapshot);
       return 'pushed';
     });
   }
@@ -231,11 +235,15 @@
           if (opts.auto && document.querySelector('.overlay.open')) { return 'deferred'; }
           replaceLocal(data, c); return 'pulled';
         }
+        if (opts.auto && document.querySelector('.overlay.open')) { return 'deferred'; }
+        var fus = tryMerge(data, c);
+        if (fus) return fus.then(function (st) { return { merged: st }; });
         pendingConflict = { remoteData: data, remoteMod: remote.mod, cfg: c };
         return 'conflict';
       });
     }).then(function (res) {
       busy = false;
+      if (res && res.merged) { setState('ok'); var s = res.merged; toast('☁ Les deux appareils ont été fusionnés ✓' + (s.renum.length ? ' (n° renumérotés : ' + s.renum.join(', ') + ')' : '') + (s.conflits ? ' — ' + s.conflits + ' champ(s) modifié(s) des deux côtés : le plus récent a été gardé' : ''), 9000); return 'merged'; }
       if (res === 'conflict') { setState('err', 'Conflit : les deux appareils ont été modifiés.'); if (!opts.auto) openSync(); else toast('⚠ Conflit de synchro : ouvrez ☁ pour choisir'); }
       else if (res === 'deferred') { setState('dirty'); }
       else if (res === 'pushed' || res === 'uptodate' || res === 'empty' || res === 'pulled') { setState(localMod() > (cfg().lastMod || 0) ? 'dirty' : 'ok'); }
@@ -245,6 +253,23 @@
       setState(navigator.onLine ? 'err' : 'offline', friendly(e));
       return 'error';
     });
+  }
+
+  // Fusion automatique (non bloquante) : retourne une promesse, ou null si impossible (on retombe sur le choix manuel)
+  function tryMerge(remoteData, c) {
+    if (!window.MVGMerge) return null;
+    var res;
+    try {
+      if (window.snapshotBackup) { snapshotBackup('Avant fusion de synchro (cet appareil)', DB); snapshotBackup('Avant fusion de synchro (cloud)', remoteData); }
+      res = window.MVGMerge.merge(getBase(), JSON.parse(JSON.stringify(DB)), remoteData);
+      if (!res || !res.data || !Array.isArray(res.data.tasks)) return null;
+    } catch (e) { return null; }
+    Object.keys(DB).forEach(function (k) { delete DB[k]; });
+    Object.assign(DB, res.data);
+    try { if (typeof _autoNoms === 'function') _autoNoms(); if (typeof _autoSoldee === 'function') _autoSoldee(); } catch (e) { /* ignore */ }
+    DB._mod = Date.now();
+    try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { /* ignore */ }
+    return push(c, true).then(function () { try { if (typeof refreshAll === 'function') refreshAll(); } catch (e) { /* ignore */ } return res.stats; });
   }
 
   function resolveConflict(keep) {

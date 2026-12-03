@@ -167,7 +167,7 @@ window.renderClients = function(){
   if(!DB.clients) DB.clients=[];
   buildClientsUI();
   const search = ($("clients-search")?.value||"").toLowerCase();
-  const base = search ? DB.clients.filter(c => (c.nom||"").toLowerCase().includes(search) || (c.telephone||"").includes(search) || (c.notes||"").toLowerCase().includes(search)) : DB.clients;
+  const base = search ? DB.clients.filter(c => smartMatch((c.nom||"")+" "+(c.telephone||"")+" "+(c.notes||""), search)) : DB.clients;
   const sorted = (typeof sortClientsList==="function") ? sortClientsList(base) : base;
   const ss = $("clients-sort"); if(ss && typeof _sortGet==="function" && ss.value!==_sortGet("clients","az")) ss.value=_sortGet("clients","az");
   const rows = sorted.map(c => { const d=cData(c); return {c, d, st:cStatut(c,d), rl:cRelance(c,d)}; });
@@ -232,7 +232,7 @@ window.saveClient = function(){
   if(!DB.clients) DB.clients=[];
   const old = editId ? DB.clients.find(x=>x.id===editId) : null;
   const client = Object.assign({}, old||{}, {
-    id: editId || "cli_"+Date.now(), nom,
+    id: editId || uid("cli"), nom,
     telephone: $("client-tel").value.trim(),
     notes: $("client-notes").value.trim(),
     statutManuel: ($("client-statut")||{}).value || ""
@@ -393,7 +393,7 @@ function stkRenderList(){
   const search=($("stock-search")?.value||"").toLowerCase();
   let arr=DB.stock.items.map(i=>{ const q=getQtyActuelle(i.id); return Object.assign({},i,{qty:q,status:getStockStatus(i,q),vendus:stkVendus(i.id)}); });
   arr=arr.filter(i=>{
-    if(search && !(i.nom+" "+(i.ref||"")+" "+(i.categorie||"")+" "+(i.couleur||"")+" "+(i.taille||"")).toLowerCase().includes(search)) return false;
+    if(search && !smartMatch(i.nom+" "+(i.ref||"")+" "+(i.categorie||"")+" "+(i.couleur||"")+" "+(i.taille||""), search)) return false;
     if(stockFilter==="tout") return true;
     if(stockFilter==="critique") return i.status==="critique"||i.status==="rupture";
     if(stockFilter==="faible") return i.status==="faible";
@@ -571,7 +571,7 @@ window.saveMouvement = function(){
   if(rep===null) return;
   const pu=num(rep); if(!pu) return;
   const prod=matchProdStock(it), cout=prod?(calcProduit(prod).cout||0):0;
-  const v={id:"vd_"+Date.now(),canal:"Boutique physique",date:m.date||today(),prixId:prod?prod.id:"",article:stkLabel(it),pu,qty,total:Math.round(pu*qty),coutUnitaire:cout,margeBrute:Math.round((pu-cout)*qty),notes:"Depuis le stock",stockItemId:it.id,heure:_hmNow()};
+  const v={id:uid("vd"),canal:"Boutique physique",date:m.date||today(),prixId:prod?prod.id:"",article:stkLabel(it),pu,qty,total:Math.round(pu*qty),coutUnitaire:cout,margeBrute:Math.round((pu-cout)*qty),notes:"Depuis le stock",stockItemId:it.id,heure:_hmNow()};
   DB.ventesDirectes=DB.ventesDirectes||[]; DB.ventesDirectes.unshift(v); m.venteId=v.id;
   save(); toast("Vente directe créée ✓");
 };
@@ -801,7 +801,7 @@ window.rpImport = async function(ev){
         if(!c.nom && !c.tel){ bad++; return; }
         const k=phoneKey(c.tel)||("n:"+(c.nom||"").toLowerCase());
         if(keys.has(k)){ dup++; return; } keys.add(k);
-        list.push(Object.assign({id:"rp_"+Date.now()+"_"+(added++)+"_"+Math.random().toString(36).slice(2,5)}, c, {nom:c.nom||c.tel}));
+        list.push(Object.assign({id:uid("rp")+"_"+(added++)+"_"+Math.random().toString(36).slice(2,5)}, c, {nom:c.nom||c.tel}));
       });
     }catch(e){ alert("Impossible de lire « "+f.name+" » : "+(e.message||e)); }
   }
@@ -886,13 +886,13 @@ function rpRanger(ids,dest,quiet){
   let cible, mk;
   if(dest==="clients"){
     cible=DB.clients=DB.clients||[];
-    mk=c=>({id:"cli_"+Date.now()+"_"+Math.random().toString(36).slice(2,6),nom:c.nom,telephone:c.tel||"",notes:[c.org,c.email,c.notes].filter(Boolean).join(" · "),createdAt:today()});
+    mk=c=>({id:uid("cli")+"_"+Math.random().toString(36).slice(2,6),nom:c.nom,telephone:c.tel||"",notes:[c.org,c.email,c.notes].filter(Boolean).join(" · "),createdAt:today()});
   } else if(dest==="fournisseurs"||dest==="matieres"){
     cible=DB.fournisseurs=DB.fournisseurs||[];
-    mk=c=>({id:"frs_"+Date.now()+"_"+Math.random().toString(36).slice(2,6),nom:c.org||c.nom,domaine:dom||(dest==="matieres"?"Tissu":"Autre"),contact:c.org?c.nom:"",telephone:c.tel||"",adresse:c.adresse||"",notes:[c.notes,c.email].filter(Boolean).join(" · "),origine:"repertoire"});
+    mk=c=>({id:uid("frs")+"_"+Math.random().toString(36).slice(2,6),nom:c.org||c.nom,domaine:dom||(dest==="matieres"?"Tissu":"Autre"),contact:c.org?c.nom:"",telephone:c.tel||"",adresse:c.adresse||"",notes:[c.notes,c.email].filter(Boolean).join(" · "),origine:"repertoire"});
   } else {
     const cfg=MO_CFG[dest]; cible=moList(dest);
-    mk=c=>({id:"mo_"+Date.now()+"_"+Math.random().toString(36).slice(2,6),nom:c.org||c.nom,specialite:"",contact:c.org?c.nom:"",telephone:c.tel||"",email:c.email||"",adresse:c.adresse||"",description:"",notes:c.notes||"",prestations:[]});
+    mk=c=>({id:uid("mo")+"_"+Math.random().toString(36).slice(2,6),nom:c.org||c.nom,specialite:"",contact:c.org?c.nom:"",telephone:c.tel||"",email:c.email||"",adresse:c.adresse||"",description:"",notes:c.notes||"",prestations:[]});
   }
   const exist=new Set(cible.map(x=>phoneKey(x.telephone)||("n:"+(x.nom||"").toLowerCase())));
   let ok=0, dup=0; const moved=new Set();
@@ -1119,7 +1119,7 @@ window.renderMO = function(kind){
   const cfg=MO_CFG[kind]; if(!cfg) return;
   const list=moList(kind);
   const q=nz(($("mo-search-"+kind)?.value||"").trim());
-  const f=(!q?list.slice():list.filter(x=>nz([x.nom,x.specialite,x.contact,x.telephone,x.email,x.adresse,x.description,x.notes,...(x.prestations||[]).map(p=>p.nom)].join(" ")).includes(q)))
+  const f=(!q?list.slice():list.filter(x=>smartMatch([x.nom,x.specialite,x.contact,x.telephone,x.email,x.adresse,x.description,x.notes,...(x.prestations||[]).map(p=>p.nom)].join(" "),q)))
     .sort((a,b)=>String(a.nom||"").localeCompare(String(b.nom||""),"fr",{sensitivity:"base",numeric:true}));
   const tb=$("mo-table-"+kind);
   if(tb) tb.innerHTML=f.length?f.map(x=>{
