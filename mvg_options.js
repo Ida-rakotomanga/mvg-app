@@ -342,7 +342,11 @@ window.etudeCopier = function(){
 window.etudeWhatsApp = function(){
   const c=(DB.clients||[]).find(x=>x.id===_etudeId); if(!c) return;
   const n=waNumber(c.telephone); if(!n){ alert("Pas de numéro de téléphone pour ce client."); return; }
-  window.open("https://wa.me/"+n+"?text="+encodeURIComponent($("etude-msg").value),"_blank");
+  const txt=encodeURIComponent($("etude-msg").value);
+  const mobile=/iPhone|iPad|Android/i.test(navigator.userAgent);
+  // Ordinateur : directement WhatsApp Web ; mobile : l'application via wa.me
+  const url = mobile ? "https://wa.me/"+n+"?text="+txt : "https://web.whatsapp.com/send?phone="+n+"&text="+txt;
+  window.open(url,"_blank");
 };
 window.etudeSMS = function(){
   const c=(DB.clients||[]).find(x=>x.id===_etudeId); if(!c) return;
