@@ -246,28 +246,74 @@ window.saveClient = function(){
 const MSG_TYPES = {auto:"Message conseillé", relance:"Relance (plus de nouvelles)", merci:"Remerciement", solde:"Rappel de solde", nouveautes:"Nouveautés / catalogue"};
 let _etudeId = null;
 function prenomDe(c){ return (c.nom||"").trim().split(/\s+/)[0]||""; }
-function buildMsg(c,d,st,type){
-  const p = prenomDe(c), m = BN(), hello = "Bonjour"+(p?" "+p:"")+", ";
-  if(type==="auto"){
-    const rl = cRelance(c,d);
-    if(rl.raison==="solde") type="solde";
-    else if(st==="potentiel") type="nouveautes";
-    else if(st==="nouveau") type="merci";
-    else if(st==="fidele") type = rl.niveau==="ok"||rl.niveau==="snooze" ? "merci" : "relance";
-    else type="relance";
-  }
-  const last = d.last ? dAge(d.last) : null;
-  if(type==="solde"){
-    const cmd = d.cm.filter(x=>x.statut==="delivered" && (x.acompte||0)<(x.montant||0))[0];
-    return hello+"c'est "+m+". Petit rappel concernant le solde de "+fmt(d.resteLivre).replace(/ /g," ")+(cmd?" de votre commande #"+cmd.id:"")+". Pourriez-vous me confirmer quand le règlement sera possible ? Merci beaucoup 🙏";
-  }
-  if(type==="merci"){
-    return hello+"merci encore pour votre confiance envers "+m+" ! "+(st==="fidele"?"Votre fidélité nous touche vraiment ⭐. ":"")+"J'espère que vous êtes satisfait(e) de votre pièce. N'hésitez pas à m'envoyer une photo ou un petit avis, cela nous aide beaucoup 🙏";
-  }
-  if(type==="nouveautes"){
-    return hello+"c'est "+m+" 😊 Merci de l'intérêt porté à nos créations ! Je me permets de vous écrire pour vous présenter nos modèles du moment. Souhaitez-vous que je vous envoie le catalogue et les prix ?";
-  }
-  return hello+"c'est "+m+". Cela fait un petit moment"+(last?" ("+last+" jours)":"")+" que nous ne nous sommes pas parlé ! Nous avons de nouveaux modèles et je serais ravi(e) de vous faire une proposition adaptée. Souhaitez-vous refaire une commande ou en savoir plus ? 😊";
+// ── Messages : plusieurs versions par type, choisies au hasard (jamais deux fois la même d'affilée), modifiables ──
+function msgCfg(){ if(!DB.relanceCfg) DB.relanceCfg={}; return DB.relanceCfg; }
+function dernierArticle(d){
+  const L=d.cm.slice().sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+  for(const x of L){ for(const l of (x.lignes||[])){ const a=String(l.article||"").trim(); if(a) return a.replace(/\s+/g," ").slice(0,45); } }
+  return "";
+}
+function msgCtx(c,d,st){
+  const cfg=msgCfg(), last=d.last?dAge(d.last):null, mois=new Date().getMonth()+1;
+  const cmd=d.cm.filter(x=>x.statut==="delivered" && (x.acompte||0)<(x.montant||0))[0];
+  const sem = last==null ? "" : last<14 ? last+" jours" : last<60 ? Math.round(last/7)+" semaines" : Math.round(last/30)+" mois";
+  return {p:prenomDe(c), m:BN(), art:dernierArticle(d), n:d.n, last, sem, st, mois, fid:st==="fidele",
+    reste:fmt(d.resteLivre).replace(/[\u202f\u00a0]/g," "), cmd:cmd?" (commande #"+cmd.id+")":"", sig:(cfg.signature||"").trim()};
+}
+const _hi = x => x.p ? " "+x.p : "";
+const MSG_VARIANTS = {
+  relance:[
+    {n:"Prendre des nouvelles", f:x=>"Bonjour"+_hi(x)+" 😊 Comment allez-vous ? Je repensais à vous"+(x.art?" et à votre "+x.art:"")+". "+(x.art?"Est-ce qu'il vous plaît toujours ? ":"")+"Et si l'envie d'une nouvelle pièce vous prend, je suis là !"},
+    {n:"Court et direct", f:x=>"Bonjour"+_hi(x)+" ! Nous venons de sortir de nouveaux modèles chez "+x.m+" et j'ai tout de suite pensé à vous. Je vous les montre ? 👀"},
+    {n:"Autour de sa dernière commande", f:x=>x.art&&x.sem ? "Bonjour"+_hi(x)+", ça fait "+x.sem+" que vous avez votre "+x.art+" 😊 J'espère qu'il vous accompagne bien ! J'ai de nouvelles pièces qui iraient très bien avec — vous voulez que je vous les montre ?" : "Bonjour"+_hi(x)+" 😊 C'est "+x.m+" ! Ça fait un petit moment, j'espère que vous allez bien. Nous avons de nouveaux modèles, je serais ravi(e) de vous les présenter."},
+    {n:"Sans pression", f:x=>"Bonjour"+_hi(x)+", un petit coucou de la part de "+x.m+" 👋 Aucune pression : je voulais simplement savoir si tout allait bien de votre côté. Et si vous cherchez quelque chose en particulier, dites-le-moi, je vous réponds avec plaisir."},
+    {n:"Proposition sur mesure", f:x=>"Bonjour"+_hi(x)+" 🌟 C'est "+x.m+". Dites-moi ce qui vous ferait plaisir en ce moment (t-shirt, hoodie, bandoulière…) et je vous prépare une proposition adaptée, avec les tailles et les prix."},
+    {n:"Idée cadeau (fêtes)", ok:x=>x.mois===11||x.mois===12, f:x=>"Bonjour"+_hi(x)+" 🎁 Les fêtes approchent et chez "+x.m+" nous avons de belles idées de cadeaux. Si vous cherchez quelque chose pour un proche (ou pour vous !), je vous aide à choisir avec plaisir."}
+  ],
+  merci:[
+    {n:"Remerciement chaleureux", f:x=>"Bonjour"+_hi(x)+" 🙏 Un grand merci pour votre commande"+(x.art?" ("+x.art+")":"")+" ! J'espère qu'elle vous plaît autant qu'à nous. Si vous avez une minute, une petite photo portée ferait très plaisir à toute l'équipe 😊"},
+    {n:"Avis & amélioration", f:x=>"Bonjour"+_hi(x)+", c'est "+x.m+". Merci pour votre confiance"+(x.fid?" — c'est toujours un plaisir de vous retrouver ⭐":"")+" ! Tout s'est bien passé de votre côté ? Dites-moi ce que vous en pensez, ça nous aide à nous améliorer."},
+    {n:"Court et sincère", f:x=>"Merci"+_hi(x)+" ! 🙏 Votre confiance compte énormément pour nous. À très bientôt chez "+x.m+" !"},
+    {n:"Partage en story", f:x=>"Bonjour"+_hi(x)+" 😊 Votre pièce est bien arrivée ? Si vous en êtes content(e), n'hésitez pas à la partager en story en nous identifiant : on adorerait la voir portée !"}
+  ],
+  solde:[
+    {n:"Rappel aimable", f:x=>"Bonjour"+_hi(x)+", j'espère que tout va bien 😊 Je me permets un petit message au sujet du solde de "+x.reste+x.cmd+". Quand pensez-vous pouvoir le régler ? Dites-moi si une autre date vous arrange mieux, on s'organise."},
+    {n:"Court et poli", f:x=>"Bonjour"+_hi(x)+" ! Juste un petit rappel pour le solde de "+x.reste+x.cmd+". Merci d'avance et belle journée ☀️"},
+    {n:"Demande de date", f:x=>"Bonjour"+_hi(x)+", c'est "+x.m+". Petit rappel amical : il reste "+x.reste+" à régler"+x.cmd+". Pourriez-vous me confirmer à quelle date ce sera possible ? Merci beaucoup 🙏"}
+  ],
+  nouveautes:[
+    {n:"Présentation des modèles", f:x=>"Bonjour"+_hi(x)+" 😊 C'est "+x.m+". Merci de l'intérêt porté à nos créations ! Je me permets de vous présenter nos modèles du moment : souhaitez-vous que je vous envoie le catalogue et les prix ?"},
+    {n:"Sélection sur mesure", f:x=>"Bonjour"+_hi(x)+" ! Chez "+x.m+", nous avons de belles nouveautés que j'aimerais vous montrer. Dites-moi ce que vous aimez (t-shirt, hoodie, bandoulière…) et je vous envoie une sélection sur mesure 🎯"},
+    {n:"Aperçu + tailles et prix", f:x=>"Bonjour"+_hi(x)+", merci d'avoir pris contact avec "+x.m+" 🙏 Voici un aperçu de nos pièces du moment. Un modèle vous plaît ? Je vous donne les tailles, les couleurs et les prix avec plaisir !"}
+  ]
+};
+function msgType(c,d,st,type){
+  if(type!=="auto") return type;
+  const rl = cRelance(c,d);
+  if(rl.raison==="solde") return "solde";
+  if(st==="potentiel") return "nouveautes";
+  if(st==="nouveau") return "merci";
+  if(st==="fidele") return rl.niveau==="ok"||rl.niveau==="snooze" ? "merci" : "relance";
+  return "relance";
+}
+function msgListe(c,d,st,type){
+  const x=msgCtx(c,d,st);
+  return (MSG_VARIANTS[type]||MSG_VARIANTS.relance).map((v,i)=>({i,v})).filter(o=>!o.v.ok||o.v.ok(x));
+}
+const MSG_CAT = ["Voici notre catalogue pour vous donner une idée :","Un petit aperçu de nos modèles :","Tout est ici si vous voulez jeter un œil :"];
+function composeMsg(c,d,st,type,idx,avecCat){
+  const lst=msgListe(c,d,st,type), o=lst.find(z=>z.i===idx)||lst[0], x=msgCtx(c,d,st), cfg=msgCfg();
+  let t=o.v.f(x);
+  if(avecCat && cfg.catalogueUrl) t+="\n\n📖 "+MSG_CAT[o.i%MSG_CAT.length]+"\n"+cfg.catalogueUrl;
+  if(x.sig) t+="\n\n"+x.sig;
+  return t;
+}
+function buildMsg(c,d,st,type){ const t=msgType(c,d,st,type); const l=msgListe(c,d,st,t); return composeMsg(c,d,st,t,l[0].i,false); }
+let _msgCur = {type:"relance", idx:0};
+function tirerVariante(c,d,st,type,exclure){
+  const l=msgListe(c,d,st,type).map(o=>o.i); const dern=(c.lastVar||{})[type];
+  let ok=l.filter(i=>i!==dern && i!==exclure); if(!ok.length) ok=l;
+  return ok[Math.floor(Math.random()*ok.length)];
 }
 function ensureEtudeModal(){
   if($("modal-client-etude")) return;
@@ -317,11 +363,15 @@ window.openClientEtude = function(id){
     (d.cm.length?'<div class="etude-h">Historique des commandes</div>'+d.cm.slice().sort((a,b)=>(b.date||"").localeCompare(a.date||"")).slice(0,6).map(x=>
       '<div class="etude-hist"><span>#'+esc(x.id)+" · "+esc(x.date||"")+'</span><span style="color:var(--tx3)">'+esc((x.articles||"").slice(0,40))+'</span><span style="font-family:var(--mono);color:var(--gd2)">'+fmt(x.montant||0)+"</span></div>").join(""):"")+
     '<div class="etude-h">Message pour ce client</div>'+
-    '<select class="inp" id="etude-type" onchange="etudeMsgChange()" style="margin-bottom:6px">'+Object.keys(MSG_TYPES).map(k=>'<option value="'+k+'">'+MSG_TYPES[k]+"</option>").join("")+"</select>"+
-    '<textarea class="inp" id="etude-msg" rows="6" style="width:100%;resize:vertical"></textarea>'+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px"><select class="inp" id="etude-type" onchange="etudeMsgChange()" style="flex:1;min-width:150px">'+Object.keys(MSG_TYPES).map(k=>'<option value="'+k+'">'+MSG_TYPES[k]+"</option>").join("")+"</select>"+
+    '<select class="inp" id="etude-style" onchange="etudeStyle()" style="flex:1;min-width:150px" title="Choisir le style du message"></select>'+
+    '<button class="btn-sm" onclick="etudeReroll()" title="Une autre version du message">🎲 Autre version</button></div>'+
+    '<textarea class="inp" id="etude-msg" rows="7" style="width:100%;resize:vertical"></textarea>'+
+    '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:11px;color:var(--tx2)"><label style="display:flex;gap:5px;align-items:center;cursor:pointer"><input type="checkbox" id="etude-cat" onchange="etudeStyle()"> Joindre le lien du catalogue</label><a href="#" onclick="etudeReglages();return false" style="color:var(--gd2)">⚙ Catalogue &amp; signature</a></div>'+
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+
       '<button class="btn-sm gold" onclick="etudeCopier()">📋 Copier</button>'+
       '<button class="btn-sm" onclick="etudeWhatsApp()">💬 WhatsApp</button>'+
+      '<button class="btn-sm" onclick="etudePhotos()" title="Joindre des photos de vos produits">📎 + Photos</button>'+
       '<button class="btn-sm" onclick="etudeSMS()">✉ SMS</button>'+
       '<button class="btn-sm success" style="margin-left:auto" onclick="etudeMarquerRelance()">✓ Marquer comme relancé</button>'+
     '</div>'+
@@ -329,10 +379,49 @@ window.openClientEtude = function(id){
   etudeMsgChange();
   openModal("modal-client-etude");
 };
+function etudeCtx(){ const c=(DB.clients||[]).find(x=>x.id===_etudeId); if(!c) return null; const d=cData(c), st=cStatut(c,d); return {c,d,st}; }
+function etudeAffiche(){
+  const k=etudeCtx(); if(!k) return;
+  $("etude-msg").value = composeMsg(k.c,k.d,k.st,_msgCur.type,_msgCur.idx,$("etude-cat").checked);
+  const s=$("etude-style"); if(s) s.value=String(_msgCur.idx);
+}
+// Changement de type : on propose d'abord une version au hasard (≠ de la dernière envoyée à ce client)
 window.etudeMsgChange = function(){
-  const c=(DB.clients||[]).find(x=>x.id===_etudeId); if(!c) return;
-  const d=cData(c), st=cStatut(c,d);
-  $("etude-msg").value = buildMsg(c,d,st,$("etude-type").value);
+  const k=etudeCtx(); if(!k) return;
+  const type=msgType(k.c,k.d,k.st,$("etude-type").value);
+  const lst=msgListe(k.c,k.d,k.st,type);
+  $("etude-style").innerHTML=lst.map(o=>'<option value="'+o.i+'">'+esc(o.v.n)+'</option>').join("");
+  _msgCur={type, idx:tirerVariante(k.c,k.d,k.st,type,-1)};
+  $("etude-cat").checked = !!msgCfg().catalogueUrl && (type==="relance"||type==="nouveautes");
+  etudeAffiche();
+};
+window.etudeStyle = function(){ _msgCur.idx=parseInt($("etude-style").value,10)||0; etudeAffiche(); };
+window.etudeReroll = function(){ const k=etudeCtx(); if(!k) return; _msgCur.idx=tirerVariante(k.c,k.d,k.st,_msgCur.type,_msgCur.idx); etudeAffiche(); };
+window.etudeReglages = function(){
+  const cfg=msgCfg();
+  const u=prompt("Lien de votre catalogue (WhatsApp Business, site, album…).\nLaissez vide pour ne pas en mettre :", cfg.catalogueUrl||"");
+  if(u===null) return;
+  const url=u.trim();
+  if(url && !/^https?:\/\//i.test(url)){ alert("Le lien doit commencer par https://"); return; }
+  const s=prompt("Signature à la fin des messages (ex : « Mialy — MVG »). Laissez vide pour aucune :", cfg.signature||"");
+  if(s===null) return;
+  cfg.catalogueUrl=url; cfg.signature=s.trim(); save(); toast("Réglages des messages enregistrés ✓");
+  etudeMsgChange();
+};
+// Envoi avec photos : sur téléphone → feuille de partage (choisir WhatsApp puis le client) ; sur ordinateur → discussion ouverte, photos à glisser
+window.etudePhotos = function(){
+  const inp=document.createElement("input"); inp.type="file"; inp.accept="image/*"; inp.multiple=true;
+  inp.onchange=()=>{
+    const files=[...inp.files].slice(0,10); if(!files.length) return;
+    const txt=$("etude-msg").value, mobile=/iPhone|iPad|Android/i.test(navigator.userAgent);
+    if(mobile && navigator.canShare && navigator.canShare({files})){
+      navigator.share({files, text:txt}).catch(e=>{ if(e&&e.name!=="AbortError") alert("Le partage n'a pas fonctionné : utilisez 💬 WhatsApp puis ajoutez les photos à la main."); });
+    } else {
+      etudeCopier(); etudeWhatsApp();
+      alert("WhatsApp s'ouvre avec le message prêt.\nAjoutez vos photos dans la discussion : glissez-les depuis votre dossier (ou bouton 📎 de WhatsApp), puis envoyez.");
+    }
+  };
+  inp.click();
 };
 window.etudeCopier = function(){
   const t=$("etude-msg").value;
@@ -358,6 +447,7 @@ window.etudeMarquerRelance = function(){
   const c=(DB.clients||[]).find(x=>x.id===_etudeId); if(!c) return;
   c.relanceLe = today();
   (c.relances = c.relances||[]).push({date:today(), msg:($("etude-msg").value||"").slice(0,300)});
+  (c.lastVar = c.lastVar||{})[_msgCur.type]=_msgCur.idx;   // la prochaine relance utilisera une autre version
   save(); toast("Relance enregistrée ✓ (le témoin repart dans 14 jours)");
   openClientEtude(_etudeId);
 };
