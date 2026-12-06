@@ -1768,7 +1768,7 @@ window.renderObjectifs=function(){
   const r=objData(), f=n=>fmt(n).replace(/[  ]/g," "), open=el.querySelector("details.obj-det")&&el.querySelector("details.obj-det").open, cfg=objCfg();
   const jr=r.travailleAuj?"":" (jour de repos)";
   el.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div style="font-size:13px;font-weight:700">🎯 Objectifs de chiffre d\'affaires</div><button class="btn-sm" onclick="objReglages()" style="padding:2px 8px;font-size:10px">⚙ Réglages</button></div>'+
-    objBar("Aujourd'hui"+jr,r.rJour,r.objJour,r.travailleAuj?"":"Aucun objectif aujourd'hui")+
+    (r.travailleAuj?objBar("Aujourd'hui",r.rJour,r.objJour,""):'<div style="margin:8px 0;font-size:12px"><b>Aujourd\'hui</b> <span style="color:var(--tx3)">— jour de repos, pas d\'objectif</span>'+(r.rJour>0?' · encaissé '+f(r.rJour):""))+
     objBar("Cette semaine",r.rSem,r.objSem,r.jSem+" jour(s) travaillé(s)")+
     objBar("Ce mois",r.rMois,r.objMois,r.reste>0?"Reste "+f(r.reste)+" à encaisser"+(r.jRest>0?" · soit "+f(r.parJourRestant)+" par jour sur "+r.jRest+" jour(s)":""):"✓ Objectif du mois atteint")+
     '<details class="obj-det"'+(open?' open':'')+' style="margin-top:6px"><summary style="cursor:pointer;font-size:11px;color:var(--tx3)">Comment c\'est calculé ?</summary><div style="font-size:11px;color:var(--tx2);line-height:1.6;margin-top:4px">'+
