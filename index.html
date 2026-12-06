@@ -411,6 +411,9 @@ tr:hover td{background:var(--s3);color:var(--tx)}
 
 
 /* ── LIGNES COMMANDE ── */
+.lc-row,.ligne-cmd-row.lc-row{display:grid;grid-template-columns:minmax(240px,2.2fr) minmax(140px,1.4fr) 80px 60px 90px 24px;gap:5px;align-items:center}
+.lc-prod{width:100%;text-overflow:ellipsis}
+@media(max-width:760px){.lc-row,.ligne-cmd-row.lc-row{grid-template-columns:1fr 1fr 1fr 24px!important}.lc-row>.lc-prod,.lc-row>input[type=text]{grid-column:1/-1}.lc-head{display:none!important}}
 .ligne-cmd-row{display:grid;grid-template-columns:1fr 90px 60px 90px 24px;gap:6px;align-items:center;margin-bottom:5px}
 .ligne-cmd-row .inp{padding:5px 7px}
 .ligne-cmd-total{background:var(--gdd);border:1px solid var(--gdm);border-radius:var(--r8);padding:9px 12px;margin:8px 0;display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:13px;font-weight:700;color:var(--gd2)}
@@ -1336,6 +1339,7 @@ tr:hover td{background:var(--s3);color:var(--tx)}
   </div>
 
   <div class="kpi-grid" id="cmd-kpis"></div>
+  <div id="cmd-besoin"></div>
   <div>
     <div class="sh"><span class="sh-title">Vue Kanban</span><div style="display:flex;gap:7px;margin-left:10px">
       <button class="btn-sm gold" onclick="openModal('modal-commande')">+ Nouvelle commande</button>
@@ -3165,7 +3169,7 @@ tr:hover td{background:var(--s3);color:var(--tx)}
   <!-- Lignes articles -->
   <div style="margin:10px 0 4px">
     <div style="font-family:var(--mono);font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--gd);margin-bottom:6px;padding-bottom:3px;border-bottom:1px solid var(--gdm)">Articles commandés</div>
-    <div style="display:grid;grid-template-columns:160px 1fr 70px 60px 80px 24px;gap:5px;margin-bottom:4px">
+    <div class="lc-row lc-head" style="margin-bottom:4px">
       <span class="lbl">Produit (P&M)</span>
       <span class="lbl">Article / Description</span>
       <span class="lbl">PU (Ar)</span>
@@ -4971,8 +4975,8 @@ function buildLignesDOM(){
   container.innerHTML = _cmdLignes.map((l,i)=>{
     const somme = (l.pu||0)*(l.qty||1);
     const prixOpts = getPrixOptions(l.prixId||"");
-    return `<div class="ligne-cmd-row" data-idx="${i}" style="display:grid;grid-template-columns:160px 1fr 70px 60px 80px 24px;gap:5px;align-items:center;margin-bottom:6px">
-      <select class="inp" style="padding:4px 6px;font-size:11px" onchange="onProduitSelect(${i},this.value)">${prixOpts}</select>
+    return `<div class="ligne-cmd-row lc-row" data-idx="${i}" style="margin-bottom:6px">
+      <select class="inp lc-prod" title="${_rlEsc((((DB.prix||[]).find(p=>p.id===(l.prixId||""))||{}).nom)||"")}" style="padding:4px 6px;font-size:11px" onchange="onProduitSelect(${i},this.value);this.title=this.options[this.selectedIndex].text">${prixOpts}</select>
       <input type="text" class="inp" value="${(l.article||'').replace(/"/g,'&quot;')}" placeholder="Description..."
              oninput="updateLigneCmd(${i},'article',this.value)">
       <input type="number" class="inp" value="${l.pu||''}" placeholder="0" min="0"
@@ -5884,7 +5888,9 @@ function renderCommandes(){
     kpiCard("am","Reste à encaisser",fmt(pending),"toutes commandes")+
     kpiCard("bl","Période",parPeriode.length,(_cmdPeriode||"toutes")+" commandes")+
     kpiCard("vi","Nouvelles",parPeriode.filter(c=>c.statut==="new").length,"à confirmer")+
-    kpiCard("gd","Prêtes",parPeriode.filter(c=>c.statut==="ready").length,"à livrer");
+    kpiCard("gd","Prêtes",parPeriode.filter(c=>c.statut==="ready").length,"à livrer")+
+    (typeof cmdBesoinKpi==="function"?cmdBesoinKpi():"");
+  if(typeof cmdBesoinRender==="function") cmdBesoinRender();
   const cols=["new","confirmed","production","ready","shipped","delivered","soldee"];
   document.getElementById("cmd-kanban").innerHTML=cols.map(st=>{
     const items=filtered.filter(c=>c.statut===st);
