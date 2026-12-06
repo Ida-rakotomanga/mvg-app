@@ -1706,5 +1706,111 @@ window.cmdBesoinPartager=function(){
   if(navigator.share) navigator.share({title:"À financer avant production", text:t}).catch(()=>{});
   else { simCopierTxt(t); toast("Partage indisponible ici : liste copiée, collez-la dans Keep / Notes"); }
 };
+/* ═══════════ 8. OBJECTIFS CA (jour / semaine / mois) + alertes ═══════════ */
+// <<OBJ-CORE
+// Objectif de CA = (charges fixes + charges variables habituelles + bénéfice visé) ÷ taux de marge moyen.
+// CA compté à l'ENCAISSEMENT (acomptes, soldes, ventes directes − remboursements). Jours travaillés : lundi–samedi (réglable).
+const OBJ_DEF = {benefPct:10, joursOff:"", sixJours:true, margeManuelle:0, varManuel:0, alertes:true};
+function oYmd(d){ const p=n=>String(n).padStart(2,"0"); return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
+function oTravaille(d,cfg){ const w=d.getDay(); if(w===0) return false; if(w===6 && cfg.sixJours===false) return false; return !String(cfg.joursOff||"").split(/[\s,;]+/).includes(oYmd(d)); }
+function oJours(a,b,cfg){ let n=0; for(let d=new Date(a); d<=b; d.setDate(d.getDate()+1)) if(oTravaille(d,cfg)) n++; return n; }
+function objCalc(inp){
+  const cfg=Object.assign({},OBJ_DEF,inp.cfg||{}), now=new Date(inp.now), Y=now.getFullYear(), M=now.getMonth();
+  const debM=new Date(Y,M,1), finM=new Date(Y,M+1,0), today=new Date(Y,M,now.getDate());
+  const wd=(today.getDay()+6)%7, lun=new Date(today); lun.setDate(today.getDate()-wd); const dim=new Date(lun); dim.setDate(lun.getDate()+6);
+  // charges fixes : objectifs mensuels des enveloppes (sinon moyenne des charges « fixe »)
+  const envs=(inp.enveloppes||[]).filter(e=>e.typeEnv!=="moe_auto" && (e.objectif||0)>0);
+  const moy=(pred)=>{ const par={}; (inp.charges||[]).forEach(c=>{ if(!pred(c)) return; const d=String(c.date||"").slice(0,7), cur=oYmd(debM).slice(0,7); if(!d||d>=cur) return; par[d]=(par[d]||0)+(c.montant||0); });
+    const ks=Object.keys(par).sort().slice(-3); return ks.length? ks.reduce((s,k)=>s+par[k],0)/ks.length : 0; };
+  let fixes=envs.reduce((s,e)=>s+e.objectif,0), fixesSrc="enveloppes";
+  if(!fixes){ fixes=moy(c=>c.type==="fixe"); fixesSrc="charges fixes des 3 derniers mois"; }
+  const varMoy=moy(c=>c.type!=="fixe"), vars=cfg.varManuel>0?cfg.varManuel:varMoy;
+  const couvrir=fixes+vars, benef=couvrir*(cfg.benefPct||0)/100, besoin=couvrir+benef;
+  // taux de marge moyen réel (commandes avec coût connu)
+  let ca=0, cout=0; (inp.commandes||[]).forEach(c=>{ if(c.statut==="cancelled"||!(c.coutTotal>0)||!(c.montant>0)) return; ca+=c.montant; cout+=c.coutTotal; });
+  let taux=cfg.margeManuelle>0?cfg.margeManuelle/100:(ca>0?(ca-cout)/ca:0), tauxSrc=cfg.margeManuelle>0?"réglage":"commandes réelles";
+  if(!(taux>0.05)){ taux=0.4; tauxSrc="estimation 40 % (pas assez de données)"; }
+  const objMois=Math.round(besoin/taux);
+  const jM=Math.max(1,oJours(debM,finM,cfg)), jSem=oJours(lun,dim,cfg), jRest=oJours(today,finM,cfg);
+  const objJour=Math.round(objMois/jM), objSem=Math.round(objJour*jSem);
+  // CA encaissé
+  const enc=(a,b)=>{ const x=oYmd(a), y=oYmd(b); return Math.round((inp.mouvements||[]).filter(m=>(m.typeTx==="acompte"||m.typeTx==="vente")&&String(m.date||"").slice(0,10)>=x&&String(m.date||"").slice(0,10)<=y).reduce((s,m)=>s+(m.credit||0)-(m.debit||0),0)); };
+  const rJour=enc(today,today), rSem=enc(lun,dim), rMois=enc(debM,finM), rMoisAvant=rMois-rJour;
+  const reste=Math.max(0,objMois-rMois), parJourRestant=jRest>0?Math.round(reste/jRest):0;
+  // mise de côté par enveloppe pour atteindre l'objectif
+  const parEnv=envs.map(e=>({nom:e.nom, jour:Math.round(e.objectif/jM), semaine:Math.round(e.objectif/jM*jSem), mois:e.objectif}));
+  const travailleAuj=oTravaille(today,cfg);
+  return {objJour,objSem,objMois,rJour,rSem,rMois,reste,parJourRestant,jM,jSem,jRest,fixes,fixesSrc,vars,varMoy,benef,couvrir,besoin,taux,tauxSrc,parEnv,travailleAuj};
+}
+// Part de la journée écoulée (8 h–17 h) — sert à juger si on est « en retard »
+function objFractionJour(now){ const h=now.getHours()+now.getMinutes()/60; return Math.min(1,Math.max(0,(h-8)/9)); }
+function objNiveau(r,now){ // 0 ok, 1 en retard, 2 loin
+  if(!r.travailleAuj || r.objJour<=0) return 0;
+  if(now.getHours()<10) return 0;   // pas d'alerte tôt le matin
+  const att=r.objJour*objFractionJour(now); if(att<=0) return 0;
+  const q=r.rJour/att; return q<0.3?2:q<0.6?1:0;
+}
+// OBJ-CORE>>
+function objCfg(){ if(!DB.objCfg) DB.objCfg={}; return Object.assign({},OBJ_DEF,DB.objCfg); }
+function objData(now){
+  let mv=[]; try{ mv=buildReleve(null); }catch(e){}
+  return objCalc({now:now||new Date(), cfg:objCfg(), enveloppes:DB.enveloppes, charges:DB.charges, commandes:DB.commandes, mouvements:mv});
+}
+function objBar(label,real,obj,sub){
+  const p=obj>0?Math.min(100,Math.round(real/obj*100)):0, col=p>=100?"var(--gr3)":p>=60?"var(--am2)":"var(--rd,#f85149)";
+  return '<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><b>'+label+'</b><span style="font-family:var(--mono)">'+fmt(real)+' / '+fmt(obj)+' · '+p+' %</span></div>'+
+    '<div style="height:8px;background:var(--s3);border-radius:4px;margin-top:3px;overflow:hidden"><div style="width:'+p+'%;height:100%;background:'+col+'"></div></div>'+(sub?'<div style="font-size:11px;color:var(--tx3);margin-top:2px">'+sub+'</div>':'')+'</div>';
+}
+window.renderObjectifs=function(){
+  const host=$("page-accueil"); if(!host) return;
+  let el=$("obj-card");
+  if(!el){ el=document.createElement("div"); el.id="obj-card"; el.className="card"; el.style.cssText="margin:10px 0;padding:10px 14px"; const a=$("alerts-container"); if(a&&a.parentNode) a.parentNode.insertBefore(el,a); else host.insertBefore(el,host.firstChild); }
+  const r=objData(), f=n=>fmt(n).replace(/[  ]/g," "), open=el.querySelector("details.obj-det")&&el.querySelector("details.obj-det").open, cfg=objCfg();
+  const jr=r.travailleAuj?"":" (jour de repos)";
+  el.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div style="font-size:13px;font-weight:700">🎯 Objectifs de chiffre d\'affaires</div><button class="btn-sm" onclick="objReglages()" style="padding:2px 8px;font-size:10px">⚙ Réglages</button></div>'+
+    objBar("Aujourd'hui"+jr,r.rJour,r.objJour,r.travailleAuj?"":"Aucun objectif aujourd'hui")+
+    objBar("Cette semaine",r.rSem,r.objSem,r.jSem+" jour(s) travaillé(s)")+
+    objBar("Ce mois",r.rMois,r.objMois,r.reste>0?"Reste "+f(r.reste)+" à encaisser"+(r.jRest>0?" · soit "+f(r.parJourRestant)+" par jour sur "+r.jRest+" jour(s)":""):"✓ Objectif du mois atteint")+
+    '<details class="obj-det"'+(open?' open':'')+' style="margin-top:6px"><summary style="cursor:pointer;font-size:11px;color:var(--tx3)">Comment c\'est calculé ?</summary><div style="font-size:11px;color:var(--tx2);line-height:1.6;margin-top:4px">'+
+    'Charges fixes : <b>'+f(r.fixes)+'</b> (d\'après les '+esc(r.fixesSrc)+') + charges variables : <b>'+f(r.vars)+'</b> = <b>'+f(r.couvrir)+'</b> à couvrir.<br>Bénéfice visé : <b>+'+f(r.benef)+'</b> ('+cfg.benefPct+' % des charges) → <b>'+f(r.besoin)+'</b>.<br>'+
+    'Marge moyenne : <b>'+Math.round(r.taux*100)+' %</b> ('+esc(r.tauxSrc)+') → il faut vendre <b>'+f(r.objMois)+'</b> par mois, soit <b>'+f(r.objJour)+'</b> par jour sur '+r.jM+' jours travaillés.'+
+    (r.parEnv.length?'<br><b>À mettre de côté</b> : '+r.parEnv.map(e=>esc(e.nom)+' '+f(e.jour)+'/jour').join(" · "):"")+'<br>CA compté à l\'encaissement (acomptes, soldes, ventes directes).</div></details>';
+};
+window.objReglages=function(){
+  const c=objCfg(), v=prompt("Bénéfice visé, en % des charges (actuellement "+c.benefPct+") :",c.benefPct); if(v===null) return;
+  const n=parseFloat(String(v).replace(",",".")); if(isNaN(n)||n<0) return toast("Valeur invalide");
+  const j=prompt("Jours fermés en plus du dimanche, format AAAA-MM-JJ séparés par des virgules (laisser vide si aucun) :",c.joursOff||""); if(j===null) return;
+  const s=confirm("Travaillez-vous le samedi ?\nOK = lundi à samedi, Annuler = lundi à vendredi");
+  const m=prompt("Taux de marge à utiliser en % (0 = calcul automatique d'après vos commandes) :",c.margeManuelle||0); if(m===null) return;
+  const vm=prompt("Charges variables par mois en Ar (0 = moyenne automatique des 3 derniers mois) :",c.varManuel||0); if(vm===null) return;
+  DB.objCfg={benefPct:n, joursOff:String(j).trim(), sixJours:s, margeManuelle:Math.max(0,parseFloat(m)||0), varManuel:Math.max(0,parseFloat(String(vm).replace(/\s/g,""))||0), alertes:c.alertes};
+  save(); renderObjectifs(); toast("🎯 Objectifs mis à jour");
+};
+// ── Alertes (pop-up) : à l'ouverture, puis vers 12 h et 16 h tant que l'outil reste ouvert ──
+function objPopup(r,niv,now){
+  const f=n=>fmt(n).replace(/[  ]/g," "), old=$("obj-pop"); if(old) old.remove();
+  const att=r.objJour*objFractionJour(now), pct=att>0?Math.round(r.rJour/att*100):0, pj=r.objJour>0?Math.round(r.rJour/r.objJour*100):0;
+  const d=document.createElement("div"); d.id="obj-pop"; d.style.cssText="position:fixed;inset:0;background:rgba(7,8,9,.75);z-index:9998;display:flex;align-items:center;justify-content:center;padding:16px";
+  const col=niv===2?"#f85149":"#e3b341";
+  d.innerHTML='<div style="background:var(--s2);border:2px solid '+col+';border-radius:12px;max-width:420px;width:100%;padding:18px"><div style="font-size:16px;font-weight:700;margin-bottom:8px">'+(niv===2?"🔴 Objectif du jour loin":"🟠 Objectif du jour en retard")+'</div>'+
+    '<div style="font-size:13px;line-height:1.6">Il est <b>'+now.getHours()+' h '+String(now.getMinutes()).padStart(2,"0")+'</b> : vous avez encaissé <b>'+f(r.rJour)+'</b> sur <b>'+f(r.objJour)+'</b> ('+pj+' %). À cette heure, il en fallait environ <b>'+f(Math.round(att))+'</b>.<br>Reste à faire aujourd\'hui : <b>'+f(Math.max(0,r.objJour-r.rJour))+'</b>.<br><span style="color:var(--tx3);font-size:12px">Semaine : '+f(r.rSem)+' / '+f(r.objSem)+' · Mois : '+f(r.rMois)+' / '+f(r.objMois)+'</span></div>'+
+    '<div style="margin-top:8px;font-size:12px;color:var(--tx2)">💡 Pensez à relancer vos clients (acomptes, soldes, nouveautés).</div>'+
+    '<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn-sm gold" onclick="document.getElementById(\'obj-pop\').remove();goto(\'clients\')">📣 Relancer</button><button class="btn-sm" onclick="document.getElementById(\'obj-pop\').remove();goto(\'accueil\')">🎯 Voir</button><button class="btn-sm" onclick="document.getElementById(\'obj-pop\').remove()">Plus tard</button></div></div>';
+  document.body.appendChild(d);
+}
+function objVerifAlerte(ouverture){
+  try{
+    if(!objCfg().alertes || !DB.commandes) return;
+    const now=new Date(), r=objData(now), niv=objNiveau(r,now); if(!niv) return;
+    const h=now.getHours(), creneau=ouverture?"ouv":(h>=16?"16":h>=12?"12":""); if(!creneau) return;
+    const cle="mvg_obj_alert_"+oYmd(now)+"_"+creneau; if(localStorage.getItem(cle)) return;
+    localStorage.setItem(cle,"1"); objPopup(r,niv,now);
+  }catch(e){ console.error("objectifs", e); }
+}
+setTimeout(()=>objVerifAlerte(true),2500);
+setInterval(()=>objVerifAlerte(false),10*60*1000);
+const _renderAccueilObj = window.renderAccueil;
+window.renderAccueil = function(){ _renderAccueilObj(); try{ renderObjectifs(); }catch(e){ console.error("objectifs",e); } };
+RENDERS.accueil = window.renderAccueil;
 try{ renderAccueil(); updateSidebar(); }catch(e){ console.error("mvg_options init", e); }
 })();

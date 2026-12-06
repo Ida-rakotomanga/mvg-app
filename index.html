@@ -90,6 +90,7 @@ body{background:var(--bg);color:var(--tx);font-family:var(--font);min-height:100
 .sb-btn.active{background:var(--gdd);color:var(--gd2);border:1px solid var(--gdm)}
 .sb-btn .ic{font-size:13px;flex-shrink:0}
 .sb-dot{width:6px;height:6px;border-radius:50%;background:var(--rd2);position:absolute;right:8px;top:50%;transform:translateY(-50%);animation:pulse 1.5s infinite}
+.sb-grp{padding:2px 8px}.sb-gh{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:var(--r8);cursor:pointer;font-size:12px;font-weight:600;color:var(--tx);user-select:none}.sb-gh:hover{background:var(--s3)}.sb-gh .ic{font-size:14px}.sb-gn{flex:1}.sb-car{color:var(--tx3);font-size:10px;transition:transform .15s}.sb-grp.open>.sb-gh .sb-car{transform:rotate(90deg)}.sb-gb{display:none;margin:1px 0 4px 10px;padding-left:6px;border-left:1px solid var(--br)}.sb-grp.open>.sb-gb{display:block}.sb-gdot{width:6px;height:6px;border-radius:50%;background:var(--rd2);display:none}.sb-grp.dot:not(.open)>.sb-gh .sb-gdot{display:inline-block}.sb-grp.has-active>.sb-gh{color:var(--gd2)}
 .sb-divider{height:1px;background:var(--br);margin:5px 8px}
 .sb-focus{margin:6px 8px;padding:10px;background:var(--gdd);border:1px solid var(--gdm);border-radius:var(--r12)}
 .sb-focus-label{font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--gd);margin-bottom:4px}
@@ -554,49 +555,44 @@ tr:hover td{background:var(--s3);color:var(--tx)}
     <div class="sb-score-sub" id="sb-score-sub">Calcul en cours...</div>
     <div class="sb-score-bar"><div class="sb-score-fill" id="sb-score-fill" style="width:0%"></div></div>
   </div>
-  <!-- GESTION -->
-  <div class="sb-section">
-    <div class="sb-label">Gestion</div>
-    <button class="sb-btn active" onclick="nav('accueil',this)"><span class="ic">◎</span>Vue d'ensemble</button>
-    <button class="sb-btn" onclick="nav('caisse',this)"><span class="ic">💰</span>Caisse<span class="sb-dot" id="dot-caisse" style="display:none"></span></button>
-    <button class="sb-btn" onclick="nav('prix',this)"><span class="ic">◆</span>Prix &amp; Marges</button>
-    <button class="sb-btn" onclick="nav('clients',this)"><span class="ic">👤</span>Clients</button>
+  <!-- NAVIGATION PAR GROUPES -->
+  <div class="sb-section" style="padding-bottom:0">
+    <button class="sb-btn active" onclick="nav('accueil',this)"><span class="ic">&#9678;</span>Vue d'ensemble</button>
+  </div>
+  <div class="sb-grp" data-grp="ventes"><div class="sb-gh" onclick="sbToggle(this)"><span class="ic">🛍</span><span class="sb-gn">Ventes & Clients</span><span class="sb-gdot"></span><span class="sb-car">&#9656;</span></div><div class="sb-gb">
     <button class="sb-btn" onclick="nav('commandes',this)"><span class="ic">◉</span>Commandes<span class="sb-dot" id="dot-commandes" style="display:none"></span></button>
+    <button class="sb-btn" onclick="nav('clients',this)"><span class="ic">👤</span>Clients</button>
+    <button class="sb-btn" onclick="nav('ventes',this)"><span class="ic">🏪</span>Ventes directes</button>
+    <button class="sb-btn" onclick="nav('prix',this)"><span class="ic">◆</span>Prix &amp; Marges</button>
+  </div></div>
+  <div class="sb-grp" data-grp="production"><div class="sb-gh" onclick="sbToggle(this)"><span class="ic">🏭</span><span class="sb-gn">Production &amp; Stock</span><span class="sb-gdot"></span><span class="sb-car">&#9656;</span></div><div class="sb-gb">
+    <button class="sb-btn" onclick="nav('planning',this)"><span class="ic">📅</span>Planning Production</button>
+    <button class="sb-btn" onclick="nav('stock',this)"><span class="ic">▣</span>Stock &amp; Inventaire<span class="sb-dot" id="dot-stock" style="display:none"></span></button>
+  </div></div>
+  <div class="sb-grp" data-grp="achats"><div class="sb-gh" onclick="sbToggle(this)"><span class="ic">🚚</span><span class="sb-gn">Achats</span><span class="sb-gdot"></span><span class="sb-car">&#9656;</span></div><div class="sb-gb">
+    <button class="sb-btn" onclick="nav('fournisseurs',this)"><span class="ic">🚚</span>Fournisseurs</button>
+    <button class="sb-btn" onclick="nav('matieres',this)"><span class="ic">🧵</span>Matières premières</button>
+  </div></div>
+  <div class="sb-grp" data-grp="finance"><div class="sb-gh" onclick="sbToggle(this)"><span class="ic">💰</span><span class="sb-gn">Finance &amp; Compta</span><span class="sb-gdot"></span><span class="sb-car">&#9656;</span></div><div class="sb-gb">
+    <button class="sb-btn" onclick="nav('caisse',this)"><span class="ic">💰</span>Caisse<span class="sb-dot" id="dot-caisse" style="display:none"></span></button>
     <button class="sb-btn" onclick="nav('charges',this)"><span class="ic">◑</span>Charges <span class="bn">MVG</span></button>
     <button class="sb-btn" onclick="nav('enveloppes',this)"><span class="ic">◧</span>Enveloppes</button>
     <button class="sb-btn" onclick="nav('budget',this)"><span class="ic">📋</span>Budget</button>
-    <button class="sb-btn" onclick="nav('ventes',this)"><span class="ic">🏪</span>Ventes directes</button>
     <button class="sb-btn" onclick="nav('factures',this)"><span class="ic">🧾</span>Factures</button>
-    <button class="sb-btn" onclick="nav('benefices',this)"><span class="ic">◐</span>Marge nette</button>
-    <button class="sb-btn" onclick="nav('stock',this)"><span class="ic">▣</span>Stock &amp; Inventaire<span class="sb-dot" id="dot-stock" style="display:none"></span></button>
-    <button class="sb-btn" onclick="nav('kpi',this)"><span class="ic">▲</span>KPIs &amp; Graphiques</button>
-  </div>
-  <div class="sb-btn" onclick="nav('planning',this)" style="cursor:pointer;display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:6px;font-size:12px"><span class="ic">📅</span>Planning Production</div>
-  <div class="sb-divider"></div>
-  <!-- ACHATS -->
-  <div class="sb-section">
-    <div class="sb-label">Achats</div>
-    <button class="sb-btn" onclick="nav('fournisseurs',this)"><span class="ic">🚚</span>Fournisseurs</button>
-    <button class="sb-btn" onclick="nav('matieres',this)"><span class="ic">🧵</span>Matières premières</button>
-  </div>
-  <div class="sb-divider"></div>
-  <!-- MAIN D'ŒUVRE -->
-  <div class="sb-section">
-    <div class="sb-label">Main d'œuvre</div>
+  </div></div>
+  <div class="sb-grp" data-grp="rh"><div class="sb-gh" onclick="sbToggle(this)"><span class="ic">👥</span><span class="sb-gn">RH &amp; Main d'œuvre</span><span class="sb-gdot"></span><span class="sb-car">&#9656;</span></div><div class="sb-gb">
+    <button class="sb-btn" onclick="nav('employes',this)"><span class="ic">🧑‍💼</span>Employés</button>
+    <button class="sb-btn" onclick="nav('conges',this)"><span class="ic">🌴</span>Congés</button>
     <button class="sb-btn" onclick="nav('renfort',this)"><span class="ic">🛠</span>Renfort</button>
     <button class="sb-btn" onclick="nav('atelier',this)"><span class="ic">🏭</span>Atelier partenaire</button>
-  </div>
+  </div></div>
+  <div class="sb-grp" data-grp="pilotage"><div class="sb-gh" onclick="sbToggle(this)"><span class="ic">📈</span><span class="sb-gn">Pilotage &amp; Résultats</span><span class="sb-gdot"></span><span class="sb-car">&#9656;</span></div><div class="sb-gb">
+    <button class="sb-btn" onclick="nav('kpi',this)"><span class="ic">▲</span>KPIs &amp; Graphiques</button>
+    <button class="sb-btn" onclick="nav('benefices',this)"><span class="ic">◐</span>Marge nette</button>
+  </div></div>
   <div class="sb-divider"></div>
-  <!-- RH -->
-  <div class="sb-section">
-    <div class="sb-label">RH</div>
-    <button class="sb-btn" onclick="nav('conges',this)"><span class="ic">🌴</span>Congés</button>
-  </div>
-  <div class="sb-divider"></div>
-  <!-- PARAMÈTRES -->
-  <div class="sb-section">
-    <div class="sb-label">Paramètres</div>
-    <button class="sb-btn" onclick="nav('params',this)"><span class="ic">⊕</span>Paramètres</button>
+  <div class="sb-section" style="padding-top:0">
+    <button class="sb-btn" onclick="nav('params',this)"><span class="ic">&#8853;</span>Paramètres</button>
   </div>
   <div class="sb-divider"></div>
   <div class="sb-focus">
@@ -11253,5 +11249,7 @@ BK.init();
 <script src="mvg_options.js"></script>
 <script src="mvg_mobile.js"></script>
 <script src="mvg_secure.js"></script>
+<script src="mvg_inventaire.js"></script>
+<script src="mvg_menu.js"></script>
 </body>
 </html>
