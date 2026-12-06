@@ -1583,7 +1583,7 @@ window.simRun = function(){
     r.achats.map(a=>'<tr><td>'+esc(a.article)+'</td><td style="text-align:right;font-family:var(--mono)">'+(Math.round(a.qty*100)/100)+' '+esc(a.unite)+'<br><small style="color:var(--tx3)">('+(Math.round(a.qtyU*100)/100)+' par pièce)</small></td><td style="text-align:right;font-family:var(--mono)">'+f(a.pu)+'</td><td style="text-align:right;font-family:var(--mono)">'+f(a.total)+'</td></tr>').join("")+
     '<tr style="font-weight:700"><td colspan="3">Total des achats</td><td style="text-align:right;font-family:var(--mono)">'+f(r.totalAchats)+'</td></tr></tbody></table></div>';
   if(r.envDet.length) h+='<div class="mvg-note" style="margin-top:6px">Mises de côté enveloppes estimées : '+esc(r.envDet.join(" · "))+' (total '+f(r.env)+').</div>';
-  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"><button class="btn-sm gold" onclick="simCopier()">📋 Copier le devis pour le client</button><button class="btn-sm" onclick="simCopierAchats()">🛒 Copier la liste d\'achats</button></div>';
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"><button class="btn-sm gold" onclick="simCopier()">📋 Copier le devis pour le client</button><button class="btn-sm" onclick="simCopierAchats()">🛒 Copier la liste d\'achats</button><button class="btn-sm" onclick="simPartagerAchats()">📤 Envoyer vers Keep / Notes…</button></div>';
   out.innerHTML=h;
 };
 function simCopierTxt(t){
@@ -1594,9 +1594,19 @@ window.simCopier = function(){
   const r=_simLast; if(!r) return; const f=n=>fmt(n).replace(/[  ]/g," ");
   simCopierTxt("Devis "+BN()+"\n"+r.qty+" × "+r.nom+"\nPrix unitaire : "+f(r.prixU)+(r.remise?" (remise de "+r.remise+" % incluse)":"")+"\nTotal : "+f(r.prixTotal)+"\n\nMerci de votre confiance 🙏");
 };
+function simTexteAchats(r){
+  const f=n=>fmt(n).replace(/[  ]/g," ");
+  return "À acheter pour "+r.qty+" × "+r.nom+" :\n"+r.achats.map(a=>"- "+a.article+" : "+(Math.round(a.qty*100)/100)+" "+a.unite+" ("+f(a.total)+")").join("\n")+(r.tissuQty?"\nTissu nécessaire : "+r.tissuQty+" m"+(r.chutes?" (≈ "+r.tissuAvecChutes+" m avec chutes)":""):"")+"\nTotal achats : "+f(r.totalAchats);
+}
 window.simCopierAchats = function(){
-  const r=_simLast; if(!r) return; const f=n=>fmt(n).replace(/[  ]/g," ");
-  simCopierTxt("À acheter pour "+r.qty+" × "+r.nom+" :\n"+r.achats.map(a=>"- "+a.article+" : "+(Math.round(a.qty*100)/100)+" "+a.unite+" ("+f(a.total)+")").join("\n")+(r.tissuQty?"\nTissu nécessaire : "+r.tissuQty+" m"+(r.chutes?" (≈ "+r.tissuAvecChutes+" m avec chutes)":""):"")+"\nTotal achats : "+f(r.totalAchats));
+  const r=_simLast; if(!r) return;
+  simCopierTxt(simTexteAchats(r));
+};
+window.simPartagerAchats = function(){
+  const r=_simLast; if(!r) return;
+  const t=simTexteAchats(r);
+  if(navigator.share){ navigator.share({title:"À acheter — "+r.nom, text:t}).catch(()=>{}); }
+  else { simCopierTxt(t); toast("Partage indisponible ici : liste copiée, collez-la dans Keep / Notes"); }
 };
 function simCss(){
   if($("sim-css")) return; const s=document.createElement("style"); s.id="sim-css";
