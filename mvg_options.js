@@ -1464,5 +1464,185 @@ RENDERS.clients = window.renderClients;
 RENDERS.stock = window.renderStock;
 RENDERS.planning = window.renderPlanning;
 RENDERS.ventes = window.renderVentesDirectesPage;
+/* ═══════════ 6. SIMULATION RAPIDE (devis) ═══════════ */
+// <<SIM-CORE
+// Prestations d'impression vendues seules (sans vêtement). Tarifs de base repris des calculateurs de « Prix & Marges », modifiables.
+const SIM_PRESTA = {
+  __dtf: {nom:"Impression DTF (prestation seule)", type:"dtf",  pb:25000, sb:6000,  unite:"cm² de film"},
+  __seri:{nom:"Sérigraphie (prestation seule)",     type:"seri", pb:7000,  sb:623.7, unite:"cm²"},
+  __brod:{nom:"Broderie (prestation seule)",        type:"brod", pb:3000,  sb:100,   unite:"cm²"},
+  __flex:{nom:"Flex (prestation seule)",            type:"flex", pb:7000,  sb:623.7, unite:"cm²"}
+};
+function simUnite(article){
+  const a=String(article||"").toLowerCase();
+  if(typeof MATIERES_PREDEFINIES!=="undefined" && MATIERES_PREDEFINIES[article] && MATIERES_PREDEFINIES[article].cat==="tissu") return "m";
+  if(/tissu|jersey|coton|wax|denim|molleton|polaire|satin|lin/.test(a)) return "m";
+  const mp=(DB.matieresPremieres||[]).find(m=>m.nom && (String(m.nom).toLowerCase()===a));
+  if(mp && mp.unite) return mp.unite;
+  if(/impression|dtf|s[ée]rigraph|broderie|flex/.test(a)) return "impression(s)";
+  return "unité(s)";
+}
+function simEstTissu(article){
+  const a=String(article||"").toLowerCase();
+  return (typeof MATIERES_PREDEFINIES!=="undefined" && MATIERES_PREDEFINIES[article] && MATIERES_PREDEFINIES[article].cat==="tissu")
+    || (/tissu|jersey|coton|wax|denim|molleton|polaire|satin/.test(a) && !/thermocollant|entoilage|fil\b/.test(a));
+}
+// Calcule la simulation. in : {prod|presta, qty, remise, prixU, arrondi, coef, w,h,couleurs,pb,sb,mo, chutes}
+function simCalcul(inp){
+  const qty=Math.max(1,Math.round(parseFloat(inp.qty)||1)), remise=Math.min(100,Math.max(0,parseFloat(inp.remise)||0)), chutes=Math.max(0,parseFloat(inp.chutes)||0);
+  let lignes=[], coutU=0, prixBaseU=0, nom="", extra=[], envPct=null, estPresta=false;
+  if(inp.presta){
+    estPresta=true; const P=SIM_PRESTA[inp.presta]; nom=P.nom;
+    const w=Math.max(0,parseFloat(inp.w)||0), h=Math.max(0,parseFloat(inp.h)||0), col=Math.max(1,parseFloat(inp.couleurs)||1);
+    const pb=parseFloat(inp.pb)||P.pb, sb=parseFloat(inp.sb)||P.sb, surf=w*h;
+    let cout = P.type==="brod" ? (surf/100)*col*pb : (sb>0 ? surf*(pb/sb) : 0);
+    cout=Math.round(cout);
+    lignes.push({article:P.nom.replace(" (prestation seule)",""), pu:cout, qty:1});
+    const mo=Math.max(0,parseFloat(inp.mo)||0); if(mo>0) lignes.push({article:"Pressage / main-d'œuvre", pu:mo, qty:1});
+    coutU=lignes.reduce((s,l)=>s+l.pu*l.qty,0);
+    prixBaseU=coutU*(parseFloat(inp.coef)||1.25);
+    const tot=surf*qty;
+    if(P.type==="dtf") extra.push("Film DTF à prévoir : "+Math.round(tot)+" cm² de motif, soit environ "+(Math.round(tot/60*10)/10)+" cm de rouleau (largeur 60 cm) ≈ "+(Math.round(tot/60/100*100)/100)+" m, hors chutes.");
+    else extra.push("Surface totale à traiter : "+Math.round(tot)+" cm² ("+qty+" × "+Math.round(surf*10)/10+" cm²)"+(P.type==="brod"?", "+col+" couleur(s)":"")+".");
+  } else {
+    const p=inp.prod; nom=p.nom||"Produit"; envPct=p.enveloppesPct||null;
+    const r=calcProduit(p); coutU=r.cout; prixBaseU=r.prixVente;
+    if((p.matieres||[]).length) lignes=p.matieres.map(m=>({article:m.article||"Matière", pu:m.pu||0, qty:m.qty||1}));
+    else{ // anciens produits sans liste de matières
+      if(r.tissu) lignes.push({article:"Tissu et fournitures", pu:r.tissu, qty:1});
+      if(r.impression) lignes.push({article:"Impression", pu:r.impression, qty:1});
+      if(r.moe) lignes.push({article:"Main-d'œuvre", pu:r.moe, qty:1});
+      if(r.divers) lignes.push({article:"Livraison / divers", pu:r.divers, qty:1});
+    }
+  }
+  let prixU=parseFloat(inp.prixU)>0 ? parseFloat(inp.prixU) : prixBaseU;
+  prixU=prixU*(1-remise/100);
+  const ar=parseFloat(inp.arrondi)||0; if(ar>0) prixU=Math.ceil(prixU/ar)*ar; else prixU=Math.round(prixU);
+  const achats=lignes.map(l=>{ const q=(l.qty||1)*qty; return {article:l.article, pu:l.pu, qtyU:l.qty||1, qty:q, unite:simUnite(l.article), total:Math.round((l.pu||0)*q), tissu:simEstTissu(l.article)}; });
+  const tissuQty=achats.filter(a=>a.tissu).reduce((s,a)=>s+a.qty,0);
+  const coutTotal=Math.round(coutU*qty), prixTotal=Math.round(prixU*qty), benef=prixTotal-coutTotal;
+  // mise de côté enveloppes (même règle que Prix & Marges : % de la marge brute)
+  let env=0, envDet=[];
+  if(benef>0 && !estPresta){ (DB.enveloppes||[]).filter(e=>e.typeEnv!=="moe_auto").forEach(e=>{ const pct=(envPct&&envPct[e.id]!==undefined)?envPct[e.id]:(e.pct||0); const c=Math.round(benef*pct/100); if(c>0){ env+=c; envDet.push(e.nom+" : "+c); } }); }
+  else if(benef>0){ (DB.enveloppes||[]).filter(e=>e.typeEnv!=="moe_auto").forEach(e=>{ const c=Math.round(benef*(e.pct||0)/100); if(c>0){ env+=c; envDet.push(e.nom+" : "+c); } }); }
+  return {nom, qty, remise, prixU, prixBaseU, coutU, prixTotal, coutTotal, benef, taux:prixTotal>0?Math.round(benef/prixTotal*100):0, achats,
+    totalAchats:achats.reduce((s,a)=>s+a.total,0), tissuQty:Math.round(tissuQty*100)/100, tissuAvecChutes:Math.round(tissuQty*(1+chutes/100)*100)/100, chutes,
+    env, envDet, net:benef-env, extra, estPresta};
+}
+// SIM-CORE>>
+function simCfg(){ if(!DB.simulCfg) DB.simulCfg={}; return DB.simulCfg; }
+function simProduits(){ return (DB.prix||[]).slice().sort((a,b)=>String(a.nom||"").localeCompare(String(b.nom||""),"fr")); }
+function simOptions(q){
+  const prods=simProduits().filter(p=>!q||smartMatch(p.nom||"",q));
+  const pr=Object.keys(SIM_PRESTA).filter(k=>!q||smartMatch(SIM_PRESTA[k].nom,q)||smartMatch("impression prestation",q));
+  let h="";
+  if(prods.length) h+='<optgroup label="Produits (Prix &amp; Marges)">'+prods.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.nom||"Sans nom")+'</option>').join("")+'</optgroup>';
+  if(pr.length) h+='<optgroup label="Prestations d\'impression seule">'+pr.map(k=>'<option value="'+k+'">'+esc(SIM_PRESTA[k].nom)+'</option>').join("")+'</optgroup>';
+  return h||'<option value="">Aucun résultat</option>';
+}
+let _simLast=null;
+function simLire(){
+  const v=id=>($(id)||{}).value, sel=v("sim-prod"), cfg=simCfg();
+  const base={qty:v("sim-qty"), remise:v("sim-remise"), prixU:v("sim-prixu"), arrondi:v("sim-arrondi"), chutes:v("sim-chutes")};
+  if(SIM_PRESTA[sel]){
+    const k=sel.slice(2), c=cfg[k]||{};
+    return Object.assign(base,{presta:sel, w:v("sim-w"), h:v("sim-h"), couleurs:v("sim-col"), pb:v("sim-pb"), sb:c.sb||SIM_PRESTA[sel].sb, mo:v("sim-mo"), coef:v("sim-coef")});
+  }
+  const prod=(DB.prix||[]).find(p=>p.id===sel); if(!prod) return null;
+  return Object.assign(base,{prod});
+}
+window.simProdChange = function(){
+  const sel=($("sim-prod")||{}).value, pres=!!SIM_PRESTA[sel], cfg=simCfg();
+  const bp=$("sim-presta"); if(bp) bp.style.display=pres?"":"none";
+  if(pres){
+    const k=sel.slice(2), P=SIM_PRESTA[sel], c=cfg[k]||{};
+    $("sim-pb").value=c.pb||P.pb; $("sim-pb-lbl").textContent=P.type==="dtf"?"Prix du rouleau 60 × 100 cm (Ar)":P.type==="brod"?"Prix / 100 cm² / couleur (Ar)":"Prix de référence (Ar)";
+    $("sim-col-w").style.display=P.type==="brod"?"":"none";
+    $("sim-w").value=c.w||(P.type==="dtf"?20:P.type==="brod"?10:21); $("sim-h").value=c.h||(P.type==="dtf"?25:P.type==="brod"?10:29.7);
+    $("sim-coef").value=c.coef||1.25; $("sim-mo").value=c.mo||0;
+    $("sim-prixu").value="";
+  } else $("sim-prixu").value="";
+  simRun();
+};
+window.simSearch = function(){ const s=$("sim-prod"), cur=s.value; s.innerHTML=simOptions($("sim-q").value.trim()); if([...s.options].some(o=>o.value===cur)) s.value=cur; simProdChange(); };
+window.simRun = function(){
+  const inp=simLire(), out=$("sim-out"); if(!out) return;
+  if(!inp){ out.innerHTML='<div class="alert warn">Choisissez un produit.</div>'; _simLast=null; return; }
+  if(inp.presta){ const k=inp.presta.slice(2), cfg=simCfg(); cfg[k]=Object.assign(cfg[k]||{},{pb:parseFloat(inp.pb)||SIM_PRESTA[inp.presta].pb, w:parseFloat(inp.w)||0, h:parseFloat(inp.h)||0, coef:parseFloat(inp.coef)||1.25, mo:parseFloat(inp.mo)||0}); }
+  const r=simCalcul(inp); _simLast=r;
+  const f=n=>fmt(n).replace(/[  ]/g," ");
+  let h='<div class="sim-grid">'+
+    '<div class="sim-box sim-main"><div class="k">💬 Prix à donner au client</div><div class="v">'+f(r.prixTotal)+'</div><div class="s">'+r.qty+' × '+f(r.prixU)+(r.remise?' (remise '+r.remise+' %)':'')+'</div></div>'+
+    '<div class="sim-box"><div class="k">💰 Coût de revient (ce qu\'il vous faut)</div><div class="v">'+f(r.coutTotal)+'</div><div class="s">'+f(r.coutU)+' par pièce</div></div>'+
+    '<div class="sim-box"><div class="k">📈 Bénéfice brut</div><div class="v" style="color:'+(r.benef>=0?'var(--gr3)':'var(--rd2)')+'">'+f(r.benef)+'</div><div class="s">'+r.taux+' % du prix'+(r.env?' · après enveloppes ≈ '+f(r.net):'')+'</div></div>'+
+  '</div>';
+  if(r.prixU<r.coutU) h+='<div class="alert warn" style="margin-top:8px">⚠ Le prix est inférieur au coût de revient : vous perdriez '+f(r.coutTotal-r.prixTotal)+'.</div>';
+  if(r.tissuQty>0) h+='<div class="sim-tissu">🧵 <b>Tissu nécessaire : '+r.tissuQty+' m</b>'+(r.chutes?' <span>(avec '+r.chutes+' % de chutes : <b>'+r.tissuAvecChutes+' m</b>)</span>':'')+'</div>';
+  r.extra.forEach(t=>{ h+='<div class="sim-tissu">🖨 '+esc(t)+'</div>'; });
+  h+='<div class="etude-h">À acheter / préparer pour '+r.qty+' pièce(s)</div><div class="table-wrap"><table><thead><tr><th>Article</th><th style="text-align:right">Quantité totale</th><th style="text-align:right">Prix unitaire</th><th style="text-align:right">Coût</th></tr></thead><tbody>'+
+    r.achats.map(a=>'<tr><td>'+esc(a.article)+'</td><td style="text-align:right;font-family:var(--mono)">'+(Math.round(a.qty*100)/100)+' '+esc(a.unite)+'<br><small style="color:var(--tx3)">('+(Math.round(a.qtyU*100)/100)+' par pièce)</small></td><td style="text-align:right;font-family:var(--mono)">'+f(a.pu)+'</td><td style="text-align:right;font-family:var(--mono)">'+f(a.total)+'</td></tr>').join("")+
+    '<tr style="font-weight:700"><td colspan="3">Total des achats</td><td style="text-align:right;font-family:var(--mono)">'+f(r.totalAchats)+'</td></tr></tbody></table></div>';
+  if(r.envDet.length) h+='<div class="mvg-note" style="margin-top:6px">Mises de côté enveloppes estimées : '+esc(r.envDet.join(" · "))+' (total '+f(r.env)+').</div>';
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"><button class="btn-sm gold" onclick="simCopier()">📋 Copier le devis pour le client</button><button class="btn-sm" onclick="simCopierAchats()">🛒 Copier la liste d\'achats</button></div>';
+  out.innerHTML=h;
+};
+function simCopierTxt(t){
+  if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(()=>toast("Copié ✓"),()=>toast("Copie impossible"));
+  else { const a=document.createElement("textarea"); a.value=t; document.body.appendChild(a); a.select(); document.execCommand("copy"); a.remove(); toast("Copié ✓"); }
+}
+window.simCopier = function(){
+  const r=_simLast; if(!r) return; const f=n=>fmt(n).replace(/[  ]/g," ");
+  simCopierTxt("Devis "+BN()+"\n"+r.qty+" × "+r.nom+"\nPrix unitaire : "+f(r.prixU)+(r.remise?" (remise de "+r.remise+" % incluse)":"")+"\nTotal : "+f(r.prixTotal)+"\n\nMerci de votre confiance 🙏");
+};
+window.simCopierAchats = function(){
+  const r=_simLast; if(!r) return; const f=n=>fmt(n).replace(/[  ]/g," ");
+  simCopierTxt("À acheter pour "+r.qty+" × "+r.nom+" :\n"+r.achats.map(a=>"- "+a.article+" : "+(Math.round(a.qty*100)/100)+" "+a.unite+" ("+f(a.total)+")").join("\n")+(r.tissuQty?"\nTissu nécessaire : "+r.tissuQty+" m"+(r.chutes?" (≈ "+r.tissuAvecChutes+" m avec chutes)":""):"")+"\nTotal achats : "+f(r.totalAchats));
+};
+function simCss(){
+  if($("sim-css")) return; const s=document.createElement("style"); s.id="sim-css";
+  s.textContent=".sim-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end}.sim-form label{font-family:var(--mono);font-size:10px;color:var(--tx3);display:block;margin-bottom:3px;text-transform:uppercase;letter-spacing:.05em}.sim-qty{font-size:22px!important;font-weight:700;text-align:center}.sim-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:12px}.sim-box{background:var(--s2);border:1px solid var(--br);border-radius:var(--r8);padding:12px 14px}.sim-box .k{font-size:11px;color:var(--tx3)}.sim-box .v{font-family:var(--mono);font-size:22px;font-weight:700;margin:4px 0}.sim-box .s{font-size:11px;color:var(--tx2)}.sim-main{border-color:var(--gd)}.sim-main .v{color:var(--gd2)}.sim-tissu{background:var(--s3);border-radius:var(--r8);padding:8px 12px;margin-top:8px;font-size:13px}.sim-tissu span{color:var(--tx2);font-size:11px}";
+  document.head.appendChild(s);
+}
+function buildSimulationPage(){
+  if($("page-simulation")) return; simCss();
+  const p=document.createElement("div"); p.className="page"; p.id="page-simulation";
+  p.innerHTML=
+    '<div class="sh"><span class="sh-title">🧮 Simulation rapide — prix, coût et achats</span></div>'+
+    '<div class="mvg-note" style="margin-bottom:10px">Tapez la quantité, choisissez le produit : le prix à donner, le coût de revient et les quantités à acheter s\'affichent tout de suite (d\'après « Prix &amp; Marges »). Rien n\'est enregistré dans vos commandes.</div>'+
+    '<div class="card"><div class="sim-form">'+
+      '<div><label>Quantité</label><input class="inp sim-qty" id="sim-qty" type="number" min="1" value="1" oninput="simRun()"></div>'+
+      '<div style="grid-column:span 2"><label>Produit ou prestation</label><input class="inp" id="sim-q" placeholder="🔎 Taper pour filtrer (ex : oversize, hoodie, DTF…)" oninput="simSearch()" style="margin-bottom:5px"><select class="inp" id="sim-prod" onchange="simProdChange()"></select></div>'+
+      '<div><label>Remise (%)</label><input class="inp" id="sim-remise" type="number" min="0" max="100" value="0" oninput="simRun()"></div>'+
+      '<div><label>Prix unitaire imposé (Ar)</label><input class="inp" id="sim-prixu" type="number" min="0" placeholder="auto" oninput="simRun()"></div>'+
+      '<div><label>Arrondir le prix à</label><select class="inp" id="sim-arrondi" onchange="simRun()"><option value="0">Aucun</option><option value="100">100 Ar</option><option value="500">500 Ar</option><option value="1000">1 000 Ar</option></select></div>'+
+      '<div><label>Chutes de tissu (%)</label><input class="inp" id="sim-chutes" type="number" min="0" max="50" value="5" oninput="simRun()"></div>'+
+    '</div>'+
+    '<div id="sim-presta" style="display:none;margin-top:12px;padding-top:10px;border-top:1px solid var(--br)"><div class="sim-form">'+
+      '<div><label>Largeur du motif (cm)</label><input class="inp" id="sim-w" type="number" min="0" step="0.1" oninput="simRun()"></div>'+
+      '<div><label>Longueur du motif (cm)</label><input class="inp" id="sim-h" type="number" min="0" step="0.1" oninput="simRun()"></div>'+
+      '<div id="sim-col-w"><label>Nombre de couleurs</label><input class="inp" id="sim-col" type="number" min="1" value="1" oninput="simRun()"></div>'+
+      '<div><label id="sim-pb-lbl">Tarif de base (Ar)</label><input class="inp" id="sim-pb" type="number" min="0" oninput="simRun()"></div>'+
+      '<div><label>Pressage / main-d\'œuvre par pièce (Ar)</label><input class="inp" id="sim-mo" type="number" min="0" value="0" oninput="simRun()"></div>'+
+      '<div><label>Coefficient de marge</label><input class="inp" id="sim-coef" type="number" min="1" step="0.05" value="1.25" oninput="simRun()"></div>'+
+    '</div><div class="mvg-note" style="margin-top:6px">Prestation sans vêtement : le tarif de base est votre coût d\'impression (comme dans les calculateurs de Prix &amp; Marges) ; le prix client = coût × coefficient de marge. Les valeurs sont mémorisées.</div></div></div>'+
+    '<div id="sim-out" style="margin-top:6px"></div>';
+  const host=$("page-planning")?$("page-planning").parentNode:document.querySelector(".main")||document.body;
+  host.appendChild(p);
+}
+window.renderSimulation = function(){
+  const s=$("sim-prod"); if(!s) return;
+  const cur=s.value; s.innerHTML=simOptions($("sim-q").value.trim());
+  if(cur && [...s.options].some(o=>o.value===cur)) s.value=cur;
+  simProdChange();
+};
+(function(){
+  const sec=document.querySelector('.sb-btn[onclick*="\'prix\'"]'); if(!sec) return;
+  const b=document.createElement("button"); b.className="sb-btn"; b.setAttribute("onclick","nav('simulation',this)");
+  b.innerHTML='<span class="ic">🧮</span>Simulation rapide'; sec.parentNode.insertBefore(b,sec.nextSibling);
+  PAGE_TITLES.simulation="Simulation rapide";
+  RENDERS.simulation=window.renderSimulation;
+  buildSimulationPage();
+})();
+
 try{ renderAccueil(); updateSidebar(); }catch(e){ console.error("mvg_options init", e); }
 })();
