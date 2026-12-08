@@ -3128,10 +3128,15 @@ tr:hover td{background:var(--s3);color:var(--tx)}
     <div class="fg"><label class="lbl">Client
       <span style="font-family:var(--mono);font-size:9px;color:var(--tx3);display:block">Choisir dans la liste ou saisir manuellement</span>
     </label>
-      <select class="inp" id="cmd-client-select" onchange="onClientSelect()" style="margin-bottom:4px">
+      <select id="cmd-client-select" onchange="onClientSelect()" style="display:none">
         <option value="">— Choisir un client —</option>
       </select>
-      <input type="text" class="inp" id="cmd-client" placeholder="Ou saisir manuellement..." style="margin-top:4px">
+      <div class="pcb" id="cmd-client-cb">
+        <input type="text" class="inp" id="cmd-client" style="width:100%" autocomplete="off" placeholder="🔍 Taper des lettres du nom..."
+          onclick="cliOuvrir(true)" oninput="cliSaisie()" onkeydown="cliTouche(event)">
+        <div class="pcb-dd" id="cmd-client-dd" style="max-height:240px"></div>
+      </div>
+      <div id="cmd-client-etat" style="font-size:10.5px;color:var(--tx3)"></div>
     </div>
     <div class="fg"><label class="lbl">Téléphone / Contact</label><input type="text" class="inp" id="cmd-phone" placeholder="034 xx xxx xx"></div>
   </div>
@@ -7553,10 +7558,83 @@ function deleteClient(id){
 }
 
 // ── Fonction utilitaire : peuple un <select> avec les clients ──
+// Copie triée de A à Z (DB.clients garde son ordre)
+function clientsTries(){
+  return (DB.clients||[]).slice().sort((a,b)=>String(a.nom||"").trim().localeCompare(String(b.nom||"").trim(),"fr",{sensitivity:"base"}));
+}
+
+// Recherche client : n'importe quelles lettres du nom (ou chiffres du téléphone)
+function cliChercher(texte){
+  const mots=_pn(texte).split(/\s+/).filter(Boolean);
+  const chiffres=String(texte||"").replace(/\D/g,"");
+  const parTel=chiffres.length>=3 && !/[^\d\s+.\-]/.test(texte);
+  return clientsTries().filter(c=>{
+    if(parTel && String(c.telephone||"").replace(/\D/g,"").includes(chiffres)) return true;
+    const nom=_pn(c.nom);
+    return mots.every(m=>nom.includes(m));
+  });
+}
+function cliEtat(){
+  const el=document.getElementById("cmd-client-etat"), sel=document.getElementById("cmd-client-select"), inp=document.getElementById("cmd-client");
+  if(!el||!sel||!inp) return;
+  el.textContent = !inp.value.trim() ? "" : sel.value ? "✓ Client enregistré" : "Saisie libre (non relié à une fiche client)";
+}
+function cliFermer(){
+  const dd=document.getElementById("cmd-client-dd");
+  if(dd) dd.style.display="none";
+  setTimeout(cliEtat,0);
+}
+function cliOuvrir(parClic){
+  const dd=document.getElementById("cmd-client-dd"), inp=document.getElementById("cmd-client");
+  if(!dd||!inp) return;
+  // Un client déjà choisi : on montre toute la liste pour pouvoir en changer
+  const choisi=document.getElementById("cmd-client-select").value;
+  const liste=cliChercher(parClic && choisi ? "" : inp.value.trim());
+  let lettre="";
+  dd.innerHTML = liste.length ? liste.map(c=>{
+    const l=_pn(c.nom).trim().charAt(0).toUpperCase();
+    const entete = l!==lettre ? `<div class="pcb-letter">${_rlEsc(l)}</div>` : "";
+    lettre=l;
+    return entete+`<div class="pcb-item" data-id="${_rlEsc(c.id)}"${c.id===choisi?' style="background:var(--s3)"':""}><span class="pcb-name">${_rlEsc(c.nom)}</span><span class="pcb-price">${_rlEsc(c.telephone||"")}</span></div>`;
+  }).join("") : '<div class="pcb-empty">Aucun client trouvé. Le nom tapé sera gardé tel quel.</div>';
+  dd.style.display="block";
+  dd.onclick=e=>{ const it=e.target.closest(".pcb-item"); if(it) cliChoisir(it.dataset.id); };
+}
+function cliChoisir(id){
+  const sel=document.getElementById("cmd-client-select");
+  sel.value=id;
+  onClientSelect();
+  cliFermer();
+}
+function cliSaisie(){
+  const sel=document.getElementById("cmd-client-select"), t=_pn(document.getElementById("cmd-client").value).trim();
+  // Le nom complet tapé à la main relie quand même la fiche (si une seule porte ce nom)
+  const memes=(DB.clients||[]).filter(c=>_pn(c.nom).trim()===t);
+  sel.value = memes.length===1 ? memes[0].id : "";
+  cliOuvrir();
+  cliEtat();
+}
+function cliTouche(e){
+  const dd=document.getElementById("cmd-client-dd");
+  const ouverte=dd && dd.style.display==="block";
+  if(e.key==="Escape" && ouverte){ e.stopPropagation(); cliFermer(); }
+  else if(e.key==="Tab") cliFermer();
+  else if(e.key==="Enter" && ouverte){
+    e.preventDefault();
+    const it=document.getElementById("cmd-client-select").value ? null : dd.querySelector(".pcb-item");
+    if(it) cliChoisir(it.dataset.id); else cliFermer();
+  }
+}
+document.addEventListener("pointerdown",e=>{
+  const cb=document.getElementById("cmd-client-cb"), dd=document.getElementById("cmd-client-dd");
+  if(cb && dd && dd.style.display==="block" && !cb.contains(e.target)) cliFermer();
+});
+
 function peuplerSelectClient(selectId, valeurActuelle){
   const sel = document.getElementById(selectId);
   if(!sel) return;
-  const clients = DB.clients||[];
+  const clients = clientsTries();
+  cliFermer();
   sel.innerHTML = `<option value="">— Choisir un client —</option>` +
     clients.map(c=>`<option value="${c.id}" ${c.id===valeurActuelle?"selected":""}>${_rlEsc(c.nom)}${c.telephone?" — "+c.telephone:""}</option>`).join("");
 }
