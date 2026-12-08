@@ -349,6 +349,7 @@
       return '<div style="margin-top:6px"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span>' + E(o.nom) + '</span><select class="inp" style="width:auto;padding:2px 6px;font-size:11px" data-p="' + E(o.prixId) + '" onchange="tisChoix(this)">' + optRefs(o.refId) + '</select></div><div style="color:' + col[p.niv] + '">' + E(p.t) + '</div></div>';
     }).join('') + (T(DB).refs.length ? '' : '<div class="trc-sub">Créez vos tissus dans Production &amp; Stock → Tissus &amp; chutes.</div>') + '</div>';
   }
+  window.tisCopierChoix = function (id) { ST.choix = Object.assign({}, T(DB).choix[id] || {}); blocCommande(); };
   window.tisChoix = function (sel) { ST.choix[sel.getAttribute('data-p')] = sel.value; blocCommande(); };
   var _ult = window.updateLigneTotaux;
   if (typeof _ult === 'function') window.updateLigneTotaux = function () { var r = _ult.apply(this, arguments); try { blocCommande(); } catch (e) { console.error('tissus', e); } return r; };
