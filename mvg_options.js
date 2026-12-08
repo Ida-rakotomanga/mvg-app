@@ -1663,22 +1663,32 @@ function besoinCommandes(){
     if(c.statut==="production"){ const a=((c.production||{}).etapes||[]).find(e=>e.cle==="achat"); return !!a && a.statut!=="done"; }
     return false;
   });
-  const agr={}; let total=0, inconnus=0, matieres=0;
+  const agr={}; let total=0, inconnus=0, matieres=0, dejaPaye=0;
+  const cle=s=>String(s||"").trim().toLowerCase();
   const lignes=L.map(c=>{
-    const cout=Math.round(c.coutTotal||0); if(!cout) inconnus++; total+=cout;
+    const brut=Math.round(c.coutTotal||0); if(!brut) inconnus++;
+    const reste={}; let paye=0;   // ce qui est déjà payé pour cette commande (Budget ou Traçabilité)
+    (c.budgetPaiements||[]).forEach(p=>{ paye+=p.montant||0; reste[cle(p.article)]=(reste[cle(p.article)]||0)+(p.montant||0); });
+    paye=Math.round(paye);
+    const cout=Math.max(0,brut-paye); total+=cout; dejaPaye+=paye;
     (c.lignes||[]).forEach(l=>{
       const prod=l.prixId?(DB.prix||[]).find(p=>p.id===l.prixId):null; if(!prod) return;
       let r; try{ r=simCalcul({prod:prod, qty:l.qty||1}); }catch(e){ return; }
-      r.achats.forEach(a=>{ if(!a.total && !a.qty) return; const k=a.article+"|"+a.unite; const o=agr[k]||(agr[k]={article:a.article,unite:a.unite,qty:0,total:0}); o.qty+=a.qty; o.total+=a.total; matieres+=a.total; });
+      r.achats.forEach(a=>{
+        if(!a.total && !a.qty) return;
+        let q=a.qty, t=a.total; const d=Math.min(reste[cle(a.article)]||0, t);
+        if(d>0){ reste[cle(a.article)]-=d; q=q*(t-d)/t; t=t-d; if(t<=0) return; }
+        const k=a.article+"|"+a.unite; const o=agr[k]||(agr[k]={article:a.article,unite:a.unite,qty:0,total:0}); o.qty+=q; o.total+=t; matieres+=t;
+      });
     });
-    return {c, cout};
+    return {c, cout, brut, paye};
   });
-  return {lignes, total, inconnus, matieres, achats:Object.keys(agr).map(k=>agr[k]).sort((a,b)=>b.total-a.total)};
+  return {lignes, total, inconnus, matieres, dejaPaye, achats:Object.keys(agr).map(k=>agr[k]).sort((a,b)=>b.total-a.total)};
 }
 function besoinTexte(b){
   const f=n=>fmt(n).replace(/[  ]/g," ");
   let t="À financer avant production — "+b.lignes.length+" commande(s)\n";
-  b.lignes.forEach(o=>{ t+="- #"+o.c.id+" "+(o.c.client||"Client")+" : "+(o.cout?f(o.cout):"coût inconnu")+"\n"; });
+  b.lignes.forEach(o=>{ t+="- #"+o.c.id+" "+(o.c.client||"Client")+" : "+(o.brut?f(o.cout):"coût inconnu")+(o.paye?" (déjà payé "+f(o.paye)+")":"")+"\n"; });
   t+="Total : "+f(b.total);
   if(b.achats.length) t+="\n\nÀ acheter :\n"+b.achats.map(a=>"- "+a.article+" : "+(Math.round(a.qty*100)/100)+" "+a.unite+" ("+f(a.total)+")").join("\n")+"\nTotal achats : "+f(b.matieres);
   return t;
@@ -1693,10 +1703,10 @@ window.cmdBesoinRender=function(){
   if(!b.lignes.length){ el.innerHTML=""; return; }
   const open=el.querySelector("details")&&el.querySelector("details").open;
   el.innerHTML='<details'+(open?' open':'')+' class="card" style="margin:8px 0;padding:8px 12px"><summary style="cursor:pointer;font-size:12px;font-weight:600">💸 Détail : argent à prévoir avant la production — '+f(b.total)+'</summary>'+
-    '<div class="mvg-note" style="margin:6px 0">Commandes dont les matières ne sont pas encore achetées (Nouvelle, Confirmée, ou En production tant que « Recherche du tissu » n\'est pas terminée). Coût de revient (matières + main-d\'œuvre externe − remises), comme dans la caisse.</div>'+
-    '<div class="table-wrap"><table><thead><tr><th>Commande</th><th>Client</th><th>Statut</th><th style="text-align:right">Coût à financer</th></tr></thead><tbody>'+
-    b.lignes.map(o=>'<tr><td>#'+esc(o.c.id)+'</td><td>'+esc(o.c.client||"")+'</td><td>'+esc((CMD_STATUS[o.c.statut]||{}).label||o.c.statut)+'</td><td style="text-align:right;font-family:var(--mono)">'+(o.cout?f(o.cout):'<span style="color:var(--am2)">⚠ coût inconnu</span>')+'</td></tr>').join("")+
-    '<tr style="font-weight:700"><td colspan="3">Total</td><td style="text-align:right;font-family:var(--mono)">'+f(b.total)+'</td></tr></tbody></table></div>'+
+    '<div class="mvg-note" style="margin:6px 0">Commandes dont les matières ne sont pas encore achetées (Nouvelle, Confirmée, ou En production tant que « Recherche du tissu » n\'est pas terminée). Coût de revient (matières + main-d\'œuvre externe − remises), moins ce qui est déjà payé.</div>'+
+    '<div class="table-wrap"><table><thead><tr><th>Commande</th><th>Client</th><th>Statut</th><th style="text-align:right">Déjà payé</th><th style="text-align:right">Reste à financer</th></tr></thead><tbody>'+
+    b.lignes.map(o=>'<tr><td>#'+esc(o.c.id)+'</td><td>'+esc(o.c.client||"")+'</td><td>'+esc((CMD_STATUS[o.c.statut]||{}).label||o.c.statut)+'</td><td style="text-align:right;font-family:var(--mono)">'+(o.paye?f(o.paye):"—")+'</td><td style="text-align:right;font-family:var(--mono)">'+(o.brut?f(o.cout):'<span style="color:var(--am2)">⚠ coût inconnu</span>')+'</td></tr>').join("")+
+    '<tr style="font-weight:700"><td colspan="3">Total</td><td style="text-align:right;font-family:var(--mono)">'+f(b.dejaPaye)+'</td><td style="text-align:right;font-family:var(--mono)">'+f(b.total)+'</td></tr></tbody></table></div>'+
     (b.achats.length?'<div style="margin-top:8px;font-size:12px;font-weight:600">À acheter (cumulé)</div><div class="table-wrap"><table><tbody>'+b.achats.map(a=>'<tr><td>'+esc(a.article)+'</td><td style="text-align:right">'+(Math.round(a.qty*100)/100)+' '+esc(a.unite)+'</td><td style="text-align:right;font-family:var(--mono)">'+f(a.total)+'</td></tr>').join("")+'<tr style="font-weight:700"><td colspan="2">Total achats</td><td style="text-align:right;font-family:var(--mono)">'+f(b.matieres)+'</td></tr></tbody></table></div>':'')+
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn-sm" onclick="cmdBesoinCopier()">📋 Copier</button><button class="btn-sm" onclick="cmdBesoinPartager()">📤 Envoyer vers Keep / Notes…</button></div></details>';
 };
@@ -1751,6 +1761,7 @@ function objNiveau(r,now){ // 0 ok, 1 en retard, 2 loin
   const q=r.rJour/att; return q<0.3?2:q<0.6?1:0;
 }
 // OBJ-CORE>>
+window.objData=function(now){ return objData(now); };
 function objCfg(){ if(!DB.objCfg) DB.objCfg={}; return Object.assign({},OBJ_DEF,DB.objCfg); }
 function objData(now){
   let mv=[]; try{ mv=buildReleve(null); }catch(e){}

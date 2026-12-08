@@ -405,8 +405,15 @@
     var s = vrStore(), idx = parseInt($('vr-idx').value, 10), old = $('vr-cle0').value;
     var e = { article: art, date: date, prix: prix, enregistre_le: new Date().toISOString().slice(0, 16).replace('T', ' ') };
     if (idx >= 0 && old) { if (old === cle) { s[cle][idx] = Object.assign({}, s[cle][idx], e); } else { s[old].splice(idx, 1); (s[cle] = s[cle] || []).push(e); } }
-    else { (s[cle] = s[cle] || []).push(e); }
+    else {   // nouvelle vente : une vraie vente directe (caisse, objectif, page Ventes directes)
+      var n = Math.round(parseFloat(String(prix).replace(',', '.')));
+      if (!(n > 0)) { toast('Le prix doit être positif'); return; }
+      var canal = cle === 'ventes_facebook' ? 'Facebook' : cle === 'ventes_instagram' ? 'Instagram' : 'Boutique physique';
+      if (!DB.ventesDirectes) DB.ventesDirectes = [];
+      DB.ventesDirectes.unshift({ id: uid('vd'), canal: canal, date: date, heure: _hmNow(), prixId: '', article: art, pu: n, qty: 1, total: n, coutUnitaire: 0, margeBrute: n, notes: 'Vente rapide' });
+    }
     save(); chargerVentesDirectes(); closeQuick(); toast('Vente enregistrée ✓');
+    try { updateSidebar(); var pa = $('page-accueil'); if (pa && pa.classList.contains('active')) window.renderAccueil(); } catch (x) { /* ignore */ }
   }
   function delQuick() {
     var idx = parseInt($('vr-idx').value, 10), old = $('vr-cle0').value;
@@ -435,12 +442,17 @@
   /* ────────────────────────────────────────────────────────────────────────
      9. Hors ligne (service worker) + aide d'installation iOS
      ──────────────────────────────────────────────────────────────────────── */
-  var OFF_CACHE = 'mvg-v2';
-  var OFF_FILES = ['index.html', 'mvg_mobile.js', 'fonts.css', 'chart.umd.js', 'xlsx.full.min.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon-32.png'];
+  function offCache() { // le même rangement que le service worker (version la plus récente)
+    return caches.keys().then(function (k) {
+      var v = k.filter(function (x) { return /^mvg-v\d+$/.test(x); }).sort(function (a, b) { return b.slice(5) - a.slice(5); });
+      return caches.open(v[0] || 'mvg-v1');
+    });
+  }
+  var OFF_FILES = ['index.html', 'mvg_mobile.js', 'mvg_options.js', 'mvg_secure.js', 'mvg_inventaire.js', 'mvg_menu.js', 'mvg_pointage.js', 'mvg_trace.js', 'fonts.css', 'chart.umd.js', 'xlsx.full.min.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon-32.png'];
   function offlineCheck() {
     if (!('serviceWorker' in navigator) || !window.caches) return Promise.resolve({ ok: false, unsupported: true, missing: [] });
     return navigator.serviceWorker.getRegistration().then(function (reg) {
-      return caches.open(OFF_CACHE).then(function (cache) {
+      return offCache().then(function (cache) {
         return Promise.all(OFF_FILES.map(function (f) { return cache.match(f).then(function (r) { return r ? null : f; }); })).then(function (m) {
           var missing = m.filter(Boolean), sw = !!(reg && reg.active);
           return { ok: sw && !missing.length, sw: sw, missing: missing, total: OFF_FILES.length };
@@ -450,7 +462,7 @@
   }
   function offlineRepair() { // re-télécharge dans la mémoire les fichiers manquants (si connecté)
     if (!navigator.onLine || !window.caches) return Promise.resolve();
-    return caches.open(OFF_CACHE).then(function (cache) {
+    return offCache().then(function (cache) {
       return Promise.all(OFF_FILES.map(function (f) {
         return cache.match(f).then(function (hit) {
           if (hit) return null;

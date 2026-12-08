@@ -1378,7 +1378,7 @@ tr:hover td{background:var(--s3);color:var(--tx)}
     <div class="card">
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px">
         <div class="rev-row"><span class="rev-label">Commandes reçues</span><input type="number" class="rev-inp" id="inp-commandes" placeholder="0" min="0" onchange="saveKPI()"></div>
-        <div class="rev-row"><span class="rev-label">CA total (Ar)</span><input type="number" class="rev-inp" id="inp-ca" placeholder="0" min="0" onchange="saveKPI()"></div>
+        <div class="rev-row"><span class="rev-label">CA encaissé (auto)</span><input type="number" class="rev-inp" id="inp-ca" placeholder="0" min="0" onchange="saveKPI()"></div>
         <div class="rev-row"><span class="rev-label">Nouveaux abonnés FB</span><input type="number" class="rev-inp" id="inp-fb" placeholder="0" min="0" onchange="saveKPI()"></div>
         <div class="rev-row"><span class="rev-label">Abonnés Instagram</span><input type="number" class="rev-inp" id="inp-ig" placeholder="0" min="0" onchange="saveKPI()"></div>
         <div class="rev-row"><span class="rev-label">Messages reçus</span><input type="number" class="rev-inp" id="inp-messages" placeholder="0" min="0" onchange="saveKPI()"></div>
@@ -3519,7 +3519,7 @@ function suggestMatieres(){
 
 // N° de commande suivant : jamais un numéro déjà utilisé (même après fusion de deux appareils)
 function nextFreeCmdId(){ const used=new Set((DB.commandes||[]).map(c=>String(c.id))); let n=Math.max(DB.nextCmdId||1,1); while(used.has(String(n))) n++; DB.nextCmdId=n+1; return String(n); }
-function save(){ try{ _autoNoms(); const rr=_autoSoldee(); if(rr.promus||rr.demotes.length) setTimeout(()=>{ try{ showToast(rr.demotes.length ? "⚠ "+rr.demotes.map(i=>"#"+i).join(", ")+" repassée(s) en Livrée : paiement incomplet" : "✓ "+rr.promus+" commande(s) livrée(s) et payée(s) passée(s) en Soldée",5000); }catch(e){} },200); }catch(e){} DB._mod=Date.now(); localStorage.setItem(KEY,JSON.stringify(DB)); refreshAll(); if(window.MVGSync) MVGSync.changed(); }
+function save(){ try{ reintegrerCommandes(); }catch(e){ console.error("réintégration", e); } try{ _autoNoms(); const rr=_autoSoldee(); if(rr.promus||rr.demotes.length) setTimeout(()=>{ try{ showToast(rr.demotes.length ? "⚠ "+rr.demotes.map(i=>"#"+i).join(", ")+" repassée(s) en Livrée : paiement incomplet" : "✓ "+rr.promus+" commande(s) livrée(s) et payée(s) passée(s) en Soldée",5000); }catch(e){} },200); }catch(e){} DB._mod=Date.now(); localStorage.setItem(KEY,JSON.stringify(DB)); refreshAll(); if(window.MVGSync) MVGSync.changed(); }
 
 // Total des contributions enveloppes (% marge brute, commandes soldées, accumulé)
 // -> représente l'argent "mis de côté" pour les charges fixes, déduit de la caisse disponible
@@ -3996,6 +3996,7 @@ function renderAccueilKpis(){
 function renderAccueil(){
   _initAnneesSelect();
   renderAccueilKpis();
+  try{ chargerVentesDirectes(); }catch(e){ console.error("ventes accueil", e); }
 
   const _livreesNonSoldees = DB.commandes.filter(c=>c.statut==="delivered"&&(c.acompte||0)<(c.montant||0));
   const kpi=getCurrentKPI(); const g=DB.goals;
@@ -4331,12 +4332,14 @@ function buildReleve(borneFn){
   });
   // Charges (sorties)
   ;(DB.charges||[]).forEach(c=>{
+    if(c.horsCaisse) return;   // payé via Traçabilité : le mouvement de caisse est enregistré là-bas
     mouvements.push({date:c.date||"",heure:c.heure,lib:c.desc||c.libelle||c.cat||"Charge",type:c.type==="fixe"?"Charge fixe":"Charge variable",credit:0,debit:c.montant||0,id:c.id,typeTx:"charge",
       why:"Dépense de fonctionnement "+(c.type==="fixe"?"fixe":"variable")+(c.cat?" ("+c.cat+")":"")+" payée avec la caisse. Elle n'est liée à aucune commande en particulier."});
   });
   // Budget commandes (sorties — achats matières confirmés)
   DB.commandes.forEach(c=>{
     (c.budgetPaiements||[]).forEach(p=>{
+      if(p.horsCaisse) return;
       mouvements.push({date:p.date||"",heure:p.heure,lib:"Budget #"+c.id+" — "+(p.article||""),type:"Budget commande",credit:0,debit:p.montant||0,id:c.id+"_"+p.article,typeTx:"budget",cmdId:c.id,article:p.article,ref:_refCmd(c),
         why:"Achat « "+(p.article||"matière")+" » payé pour fabriquer la commande #"+c.id+" ("+(c.client||"Client")+"). C'est de l'argent réellement sorti."+budgetInfo(c),reel:true});
     });
@@ -4347,6 +4350,14 @@ function buildReleve(borneFn){
       mouvements.push({date:r.date||c.date||"",heure:r.heure,lib:"Remise fournisseur — #"+c.id+(r.motif?" ("+r.motif+")":""),type:"Remise",credit:r.montant||0,debit:0,id:"rem_"+c.id+"_"+r.id,typeTx:"remise",cmdId:c.id,remiseId:r.id,ref:_refCmd(c),
         why:"Le fournisseur a accordé une remise sur les achats de la commande #"+c.id+(r.motif?" ("+r.motif+")":"")+" : le coût baisse, l'argent revient en caisse."});
     });
+  });
+  // Traçabilité : argent confié, petite caisse (seule la part sortie de la caisse principale)
+  ;((DB.trace||{}).caisse||[]).forEach(m=>{
+    mouvements.push({date:m.date||"",heure:m.heure,lib:m.lib,type:"Argent confié / petite caisse",credit:m.credit||0,debit:m.debit||0,id:m.id,typeTx:"petite",ref:m.ref||"",why:m.why||"Mouvement enregistré dans la page Traçabilité.",reel:true});
+  });
+  // Commandes supprimées : seul l'argent réellement passé reste (remboursement client, remise)
+  ;(DB.annulations||[]).forEach(a=>{
+    mouvements.push({date:a.date||"",heure:a.heure,lib:a.lib,type:"Commande supprimée",credit:a.credit||0,debit:a.debit||0,id:a.id,typeTx:"annul",why:"Argent réellement passé par la caisse pour une commande supprimée. Il ne compte pas dans le chiffre d'affaires.",reel:true});
   });
   // Versements salaires (sorties)
   ;(DB.employes||[]).forEach(emp=>{
@@ -4401,18 +4412,29 @@ function buildReleve(borneFn){
   return vis;
 }
 
+// ── Traçabilité : ce qui est sorti de la caisse = achats justifiés + argent pas encore justifié ──
+function traceBilan(pred){
+  const ok = d => !pred || pred(d||"");
+  let net=0, ch=0, bu=0;
+  ((DB.trace||{}).caisse||[]).forEach(m=>{ if(ok(m.date)) net+=(m.debit||0)-(m.credit||0); });
+  (DB.charges||[]).forEach(c=>{ if(c.horsCaisse && ok(c.date)) ch+=c.montant||0; });
+  (DB.commandes||[]).forEach(c=>(c.budgetPaiements||[]).forEach(p=>{ if(p.horsCaisse && ok(p.date)) bu+=p.montant||0; }));
+  return {charges:ch, budget:bu, confie:net-ch-bu};
+}
+
 // ── Caisse : UNE seule source de vérité = le relevé (plus de second calcul qui diverge) ──
 function getCaisse(){
   const rel = buildReleve(null);
   const cr = {}, db = {};
   rel.forEach(m=>{ cr[m.typeTx]=(cr[m.typeTx]||0)+m.credit; db[m.typeTx]=(db[m.typeTx]||0)+m.debit; });
   const capital = DB.capital||0;
-  const entrees = rel.reduce((s,m)=>s+m.credit,0), sorties = rel.reduce((s,m)=>s+m.debit,0);
+  const tb = traceBilan(), rendu = cr.petite||0;   // la monnaie rendue n'est ni une vraie entrée ni une vraie sortie
+  const entrees = rel.reduce((s,m)=>s+m.credit,0)-rendu, sorties = rel.reduce((s,m)=>s+m.debit,0)-rendu;
   const nette = rel.length ? rel[rel.length-1].solde : 0;
   const seuil = capital*0.10;
   const alerte = nette<0 ? "rouge" : (capital>0 && nette<seuil ? "orange" : "vert");
   return { capital, apports:cr.apport||0, acomptes:(cr.acompte||0)-(db.acompte||0), ventesDir:cr.vente||0, soldesDepart:cr.solde_depart||0, remises:cr.remise||0,
-    charges:(db.charge||0)+(db.envpaiement||0), budgetSorties:db.budget||0, contribEnv:(db.enveloppe||0)-(cr.enveloppe||0), salairesSorties:db.salaire||0, prelevementsSorties:db.prelevement||0,
+    charges:(db.charge||0)+(db.envpaiement||0)+tb.charges, budgetSorties:(db.budget||0)+tb.budget, confie:tb.confie, contribEnv:(db.enveloppe||0)-(cr.enveloppe||0), salairesSorties:db.salaire||0, prelevementsSorties:db.prelevement||0,
     entrees, sorties, nette, alerte };
 }
 
@@ -4430,7 +4452,9 @@ const _RL_CAT = {
   salaire:{lab:"Salaires",ico:"👷",sens:"out",col:"var(--vi2)"},
   enveloppe:{lab:"Mises de côté",ico:"✉️",sens:"out",col:"var(--pk2)"},
   envpaiement:{lab:"Paiements d'enveloppes",ico:"🧾",sens:"out",col:"var(--rd2)"},
-  prelevement:{lab:"Prélèvements",ico:"💸",sens:"out",col:"var(--rd2)"}
+  prelevement:{lab:"Prélèvements",ico:"💸",sens:"out",col:"var(--rd2)"},
+  petite:{lab:"Argent confié",ico:"📒",sens:"out",col:"var(--am2)"},
+  annul:{lab:"Commande supprimée",ico:"🗑",sens:"out",col:"var(--tx3)"}
 };
 let _rl = {q:"",cat:"",sens:"",cmd:"",day:"",view:"chrono",sort:"desc",open:{}};
 function _rlEsc(s){ return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -4714,9 +4738,9 @@ function deleteReleveRow(idx){
       const c = DB.commandes.find(x=>x.id===m.cmdId);
       if(c && c.budgetPaiements){
         // Ciblage précis (article + date + montant) pour ne pas supprimer d'autres paiements du même article
-        const i = c.budgetPaiements.findIndex(p=>p.article===m.article && p.date===m.date && (p.montant||0)===m.debit);
+        const i = c.budgetPaiements.findIndex(p=>!p.trace && p.article===m.article && p.date===m.date && (p.montant||0)===m.debit);
         if(i>=0) c.budgetPaiements.splice(i,1);
-        else c.budgetPaiements = c.budgetPaiements.filter(p=>p.article!==m.article); // repli si non retrouvé exactement
+        else c.budgetPaiements = c.budgetPaiements.filter(p=>p.article!==m.article || p.trace); // repli si non retrouvé exactement
       }
       break;
     }
@@ -4766,7 +4790,7 @@ function filtreCaisse(p){
 function renderCaisse(){
   const filtreStatut = document.getElementById("caisse-filtre-statut")?.value || "";
   const borne = getBornePeriode(_caissePeriode);
-  const {capital, apports:totalApports, acomptes:totalAcomptes, charges:totalChargesAll, nette, alerte} = getCaisse();
+  const {capital, apports:totalApports, acomptes:totalAcomptes, charges:totalChargesAll, confie, nette, alerte} = getCaisse();
   const toutes = DB.commandes.filter(c=>c.statut!=="cancelled"&&new Date(c.date||c.createdAt||"2000-01-01")>=borne);
   const filtrees = filtreStatut ? toutes.filter(c=>c.statut===filtreStatut) : toutes;
   const totalReste = toutes.reduce((s,c)=>s+Math.max(0,(c.montant||0)-(c.acompte||0)),0);
@@ -4786,7 +4810,8 @@ function renderCaisse(){
     `<div class="kpi gd"><div class="kpi-label">Capital ${BN()}</div><div class="kpi-val gd">${fmt(capital)}</div><div class="kpi-sub">base de départ</div></div>` +
     `<div class="kpi cy"><div class="kpi-label">Apports personnels</div><div class="kpi-val cy">${fmt(totalApports)}</div><div class="kpi-sub">${(DB.apports||[]).length} apport(s)</div></div>` +
     `<div class="kpi bl"><div class="kpi-label">Acomptes clients</div><div class="kpi-val bl">${fmt(totalAcomptes)}</div><div class="kpi-sub">encaissés</div></div>` +
-    `<div class="kpi rd"><div class="kpi-label">Charges payées</div><div class="kpi-val rd">− ${fmt(totalChargesAll)}</div><div class="kpi-sub">total sorties</div></div>` +
+    `<div class="kpi rd"><div class="kpi-label">Charges payées</div><div class="kpi-val rd">− ${fmt(totalChargesAll)}</div><div class="kpi-sub">hors achats de commandes et salaires</div></div>` +
+    (confie ? `<div class="kpi am" style="cursor:default"><div class="kpi-label">📒 Petite caisse et avances</div><div class="kpi-val am">${fmt(confie)}</div><div class="kpi-sub">sorti, pas encore dépensé</div></div>` : "") +
     `<div class="kpi am"><div class="kpi-label">⏳ Reste à encaisser</div><div class="kpi-val am">${fmt(totalReste)}</div><div class="kpi-sub">non encore reçu</div></div>` +
     (totalPrelevements>0 ? `<div class="kpi rd" style="cursor:default"><div class="kpi-label">💸 Prélèvements dirigeant</div><div class="kpi-val rd">− ${fmt(totalPrelevements)}</div><div class="kpi-sub">${(DB.prelevements||[]).length} prélèvement(s)</div></div>` : "");
 
@@ -6173,14 +6198,118 @@ function saveCommande(){
   document.getElementById("btn-delete-cmd").style.display="none";
   const _bf=document.getElementById("btn-facture-cmd"); if(_bf) _bf.style.display="none";
 }
+// ═══════════════ SUPPRESSION D'UNE COMMANDE ═══════════════
+// La commande disparaît de tous les comptes. Seuls restent : l'argent d'un remboursement client et les achats réellement payés.
+const SUPPR_RAISONS = {erreur:"Erreur de saisie", nontraitee:"Commande non traitée", remb:"Remboursement client (non accord)"};
+let _supprChoix = null;
+function _sigCmd(c){ return String(c.createdAt||c.date||"")+"|"+String(c.client||""); }
+function _recuCmd(c){ return (c.versements||[]).length ? c.versements.reduce((s,v)=>s+(v.montant||0),0) : (c.acompte||0); }
+
+function appliquerSuppression(id, ch){
+  const c=DB.commandes.find(x=>x.id===id); if(!c) return;
+  const key=uid("sup"), S={id:key, cmdId:id, sig:_sigCmd(c), client:c.client||"", date:today(), raison:SUPPR_RAISONS[ch.raison]||"", note:ch.note||"", factures:[], retires:[]};
+  const lib="commande #"+id+" "+(c.client||"")+" (supprimée)";
+  const ligne=(date,heure,credit,debit,texte)=>{ if(!DB.annulations) DB.annulations=[]; DB.annulations.push({id:uid("an"), supprKey:key, date, heure, credit, debit, lib:texte}); };
+  if(ch.raison==="remb"){
+    const vs=(c.versements||[]).length ? c.versements : (c.acompte ? [{date:c.date, montant:c.acompte}] : []);
+    vs.forEach(v=>{ const m=v.montant||0; if(m) ligne(v.date||c.date||today(), v.heure, Math.max(0,m), Math.max(0,-m), "Argent reçu — "+lib); });
+    if(ch.rembourse>0) ligne(today(), _hmNow(), 0, ch.rembourse, "Remboursement client — "+lib);
+  }
+  if(ch.achatsPayes===true){
+    (c.budgetPaiements||[]).filter(p=>!p.horsCaisse).forEach(p=>{
+      if(!DB.charges) DB.charges=[];
+      DB.charges.unshift({id:uid("ch"), type:"variable", cat:"Achat matières / tissu", desc:(p.article||"Achat")+" — ex-commande #"+id, montant:p.montant||0, date:p.date||today(), heure:p.heure, supprKey:key});
+    });
+    (c.remises||[]).forEach(r=>ligne(r.date||c.date||today(), r.heure, r.montant||0, 0, "Remise fournisseur — "+lib));
+  } else if(ch.achatsPayes===false && window.trcRetirerAchats){
+    S.retires=window.trcRetirerAchats(DB, id);
+  }
+  S.factures=(DB.facturesHistorique||[]).filter(f=>f.cmdId===id);
+  if(S.factures.length) DB.facturesHistorique=DB.facturesHistorique.filter(f=>f.cmdId!==id);
+  DB.commandes=DB.commandes.filter(x=>x.id!==id);
+  if(!DB.suppressions) DB.suppressions=[];
+  DB.suppressions.push(S);
+}
+// Commande remise (bouton « Annuler » ou corbeille) : on défait ce que la suppression avait ajouté
+function reintegrerCommandes(){
+  if(!DB.suppressions || !DB.suppressions.length) return;
+  DB.suppressions=DB.suppressions.filter(S=>{
+    const c=(DB.commandes||[]).find(x=>x.id===S.cmdId && _sigCmd(x)===S.sig); if(!c) return true;
+    DB.charges=(DB.charges||[]).filter(x=>x.supprKey!==S.id);
+    DB.annulations=(DB.annulations||[]).filter(x=>x.supprKey!==S.id);
+    if((S.factures||[]).length) DB.facturesHistorique=(DB.facturesHistorique||[]).concat(S.factures);
+    if((S.retires||[]).length) c.budgetPaiements=(c.budgetPaiements||[]).filter(p=>!S.retires.includes(p.trace));
+    return false;
+  });
+}
+
+function fermerSuppression(){ const o=document.getElementById("modal-suppr"); if(o) o.remove(); }
+function _lireSuppression(recu, avecAchats){
+  const r=document.querySelector('input[name="sup-r"]:checked'); if(!r) return {err:"Choisissez la raison de la suppression."};
+  const ch={raison:r.value, rembourse:0, achatsPayes:null, note:document.getElementById("sup-note").value.trim()};
+  if(ch.raison==="remb"){
+    const v=document.getElementById("sup-montant").value, n=Math.round(parseFloat(v));
+    if(v==="" || !(n>=0)) return {err:"Indiquez la somme à rembourser (0 si vous gardez l'argent)."};
+    if(n>recu) return {err:"La somme ne peut pas dépasser l'argent reçu ("+fmt(recu)+")."};
+    ch.rembourse=n;
+  }
+  if(avecAchats){
+    const a=document.querySelector('input[name="sup-a"]:checked'); if(!a) return {err:"Indiquez si les achats ont vraiment été payés."};
+    ch.achatsPayes=a.value==="oui";
+  }
+  return ch;
+}
+function ouvrirSuppression(id){
+  const c=DB.commandes.find(x=>x.id===id); if(!c) return;
+  const recu=_recuCmd(c), achats=(c.budgetPaiements||[]).reduce((s,p)=>s+(p.montant||0),0), remises=(c.remises||[]).reduce((s,r)=>s+(r.montant||0),0);
+  const avecAchats=achats>0||remises>0;
+  fermerSuppression();
+  const o=document.createElement("div"); o.className="overlay open"; o.id="modal-suppr"; o.style.zIndex="1200";
+  const opt=(v,t,off)=>`<label style="display:block;padding:6px 0;font-size:13px;${off?"opacity:.45":""}"><input type="radio" name="sup-r" value="${v}" ${off?"disabled":""}> ${t}</label>`;
+  o.innerHTML=`<div class="modal" style="width:480px">
+    <div class="modal-title">Supprimer la commande #${_rlEsc(c.id)} — ${_rlEsc(c.client||"")}</div>
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:6px">Montant ${fmt(c.montant||0)} · argent reçu ${fmt(recu)}</div>
+    <label class="lbl">Raison *</label>
+    ${opt("erreur",SUPPR_RAISONS.erreur)}${opt("nontraitee",SUPPR_RAISONS.nontraitee)}${opt("remb",SUPPR_RAISONS.remb+(recu>0?"":" — aucun argent reçu"),!(recu>0))}
+    <div id="sup-avert" style="display:none;font-size:12px;color:var(--am2);margin:4px 0">⚠ L'argent reçu (${fmt(recu)}) sera retiré des comptes. S'il est toujours chez vous, choisissez « Remboursement client » avec 0 Ar.</div>
+    <div id="sup-remb-box" style="display:none;margin:6px 0"><label class="lbl">Somme rendue au client (Ar) *</label><input type="number" class="inp" id="sup-montant" min="0" max="${recu}" value="${recu}"></div>
+    ${avecAchats?`<div style="margin:8px 0;padding:8px;border:1px solid var(--br);border-radius:var(--r8);font-size:13px">Des achats sont notés sur cette commande (${fmt(achats)}${remises?", remises "+fmt(remises):""}). <b>Ont-ils vraiment été payés ?</b>
+      <label style="display:block;padding:4px 0"><input type="radio" name="sup-a" value="oui"> Oui, ils restent en dépenses</label>
+      <label style="display:block;padding:4px 0"><input type="radio" name="sup-a" value="non"> Non, les effacer</label></div>`:""}
+    <label class="lbl">Précision (facultatif)</label><input type="text" class="inp" id="sup-note">
+    <div id="sup-apercu" style="margin:10px 0;font-size:13px"></div>
+    <div class="modal-actions"><button class="btn-sm" id="sup-non">Garder la commande</button><button class="btn-sm danger" id="sup-oui" style="margin-left:auto">Supprimer</button></div>
+    <div style="font-size:11px;color:var(--tx3);margin-top:6px">Vous aurez 30 secondes pour annuler, puis elle restera 30 jours en corbeille 💾.</div></div>`;
+  document.body.appendChild(o);
+  const maj=()=>{
+    const r=document.querySelector('input[name="sup-r"]:checked'), v=r?r.value:"";
+    document.getElementById("sup-remb-box").style.display=v==="remb"?"":"none";
+    document.getElementById("sup-avert").style.display=(v==="erreur"||v==="nontraitee")&&recu>0?"":"none";
+    const ap=document.getElementById("sup-apercu"), ch=_lireSuppression(recu, avecAchats);
+    if(ch.err){ ap.innerHTML=`<span style="color:var(--tx3)">${_rlEsc(ch.err)}</span>`; return; }
+    const avant=getCaisse().nette, reel=DB; let apres;
+    try{ DB=JSON.parse(JSON.stringify(reel)); appliquerSuppression(id,ch); apres=getCaisse().nette; } finally{ DB=reel; }
+    ap.innerHTML=`Caisse nette : <b>${fmt(avant)}</b> → <b style="color:var(--gd2)">${fmt(apres)}</b>`;
+  };
+  o.addEventListener("input",maj); o.addEventListener("change",maj);
+  o.addEventListener("click",e=>{ if(e.target===o) fermerSuppression(); });
+  document.getElementById("sup-non").onclick=fermerSuppression;
+  document.getElementById("sup-oui").onclick=()=>{
+    const ch=_lireSuppression(recu, avecAchats);
+    if(ch.err){ document.getElementById("sup-apercu").innerHTML=`<span style="color:var(--rd2)">⚠ ${_rlEsc(ch.err)}</span>`; return; }
+    _supprChoix=ch; fermerSuppression();
+    document.getElementById("cmd-edit-id").value=id;
+    window.deleteCommande();
+  };
+  maj();
+}
+
 function deleteCommande(){
   const id=document.getElementById("cmd-edit-id").value;
-  const _c=DB.commandes.find(c=>c.id===id);
-  let _imp="";
-  if(_c){ const _v=(_c.versements||[]).reduce((s,v)=>s+(v.montant||0),0)||(_c.acompte||0);
-    _imp="\n\nCommande #"+_c.id+" — "+_c.client+" ("+fmt(_c.montant||0)+")"+(_v?"\nEncaissé : "+fmt(_v)+" → la caisse nette baissera de ce montant (et des mises de côté liées)."+(_c.statut==="soldee"?"\nElle est « Soldée » : le chiffre d'affaires encaissé diminuera aussi.":""):"\nAucun encaissement : la caisse ne change pas."); }
-  if(!confirm("Supprimer cette commande ?"+_imp+"\n\n(Vous aurez 30 secondes pour annuler, puis elle restera en corbeille 💾.)")) return;
-  DB.commandes=DB.commandes.filter(c=>c.id!==id);
+  if(!DB.commandes.some(c=>c.id===id)) return;
+  if(!_supprChoix){ ouvrirSuppression(id); return; }
+  const ch=_supprChoix; _supprChoix=null;
+  appliquerSuppression(id,ch);
   save(); closeModal("modal-commande"); document.getElementById("cmd-edit-id").value=""; document.getElementById("btn-delete-cmd").style.display="none"; updateSidebar(); renderCommandes();
 }
 document.getElementById("modal-commande").addEventListener("click",function(e){
@@ -6227,6 +6356,7 @@ function openModalCharge(id){
     fillEnvSelect("charge-env","",null);
   } else {
     const c=(DB.charges||[]).find(x=>x.id===id); if(!c) return;
+    if(c.trace){ alert("Cette dépense vient de la page Traçabilité.\nPour la corriger, annulez l'opération là-bas (Journal) puis ressaisissez-la."); return; }
     document.getElementById("charge-modal-title").textContent="Modifier la charge";
     document.getElementById("charge-edit-id").value=id;
     document.getElementById("btn-del-charge").style.display="block";
@@ -6266,6 +6396,7 @@ function deleteChargeTx(){
 }
 
 function _delCharge(id){
+  if((DB.charges||[]).some(c=>c.id===id&&c.trace)){ alert("Dépense enregistrée via Traçabilité : annulez l'opération dans son Journal."); return; }
   if(!confirm("Supprimer ?")) return;
   DB.charges=(DB.charges||[]).filter(c=>c.id!==id);
   save();
@@ -6349,7 +6480,8 @@ function renderCharges(){
 
   const kEl = document.getElementById("charges-kpis");
   if(kEl) kEl.innerHTML =
-    kpiCard("rd","Total débité (caisse)",fmt(caisse.sorties),"variables + budget + enveloppes + salaires")+
+    kpiCard("rd","Total débité (caisse)",fmt(caisse.sorties),"toutes les sorties, monnaie rendue déduite")+
+    (caisse.confie ? kpiCard("am","📒 Petite caisse et avances",fmt(caisse.confie),"sorti, pas encore dépensé") : "")+
     kpiCard("vi","🔒 Mis de côté (enveloppes)",fmt(caisse.contribEnv),"info — pour charges fixes")+
     kpiCard("am","📋 Achats Budget",fmt(caisse.budgetSorties),"déjà compté")+
     kpiCard("bl","👥 Salaires versés",fmt(caisse.salairesSorties||0),"versements réels")+
@@ -7917,39 +8049,40 @@ function getBudgetCommande(c){
   });
   // Fusionner avec les paiements déjà enregistrés
   const paiements = c.budgetPaiements||[];
-  const lignesMatieres = Object.values(items).map(item=>{
-    const paiement = paiements.find(p=>p.article===item.article);
-    return {
-      ...item,
-      montantPaye: paiement ? paiement.montant : 0,
-      date: paiement ? paiement.date : null,
-      paye: !!paiement
-    };
-  });
+  const vus = new Set();
+  const payer = art => {
+    const L = paiements.filter(p=>cleArticle(p.article)===cleArticle(art));
+    L.forEach(p=>vus.add(p));
+    return { montantPaye:L.reduce((s,p)=>s+(p.montant||0),0), date:L.length?L[L.length-1].date:null, paye:L.length>0, manuel:L.some(p=>!p.trace) };
+  };
+  const lignesMatieres = Object.values(items).map(item=>({...item, ...payer(item.article)}));
   // Ajouter ligne MOE externe si applicable
   if(c.prodType==="externe" && (c.moeExterneTotal||0)>0){
     const libMOE = "MOE externe"+(c.moeExterneNom?" — "+c.moeExterneNom:"");
-    const paiementMOE = paiements.find(p=>p.article===libMOE);
     lignesMatieres.push({
       article:    libMOE,
       pu:         c.moeExternePU||0,
       qtyTotal:   Math.round(c.moeExterneTotal/(c.moeExternePU||1)),
       totalPrevu: c.moeExterneTotal||0,
-      montantPaye: paiementMOE ? paiementMOE.montant : 0,
-      date:        paiementMOE ? paiementMOE.date : null,
-      paye:        !!paiementMOE,
+      ...payer(libMOE),
       isMOEExterne: true
     });
   }
+  // Achats payés sous un autre nom que les matières prévues : ils comptent aussi
+  paiements.forEach(p=>{
+    if(vus.has(p)) return;
+    lignesMatieres.push({article:p.article||"Achat", pu:0, qtyTotal:0, totalPrevu:0, horsListe:true, ...payer(p.article)});
+  });
   return lignesMatieres;
 }
+function cleArticle(s){ return String(s||"").trim().toLowerCase(); }
 
 // Total prévu / payé / reste pour une commande
 function getBudgetTotaux(c){
   const lignes = getBudgetCommande(c);
   const totalPrevu = lignes.reduce((s,l)=>s+l.totalPrevu,0);
   const totalPaye  = lignes.reduce((s,l)=>s+l.montantPaye,0);
-  return { lignes, totalPrevu, totalPaye, reste: totalPrevu-totalPaye,
+  return { lignes, totalPrevu, totalPaye, reste: Math.max(0,totalPrevu-totalPaye),
            pct: totalPrevu>0 ? Math.round(totalPaye/totalPrevu*100) : 0 };
 }
 
@@ -7964,14 +8097,14 @@ function renderBudget(){
   const filtStatut = document.getElementById("budget-filtre-statut")?.value||"";
   const cmds = DB.commandes.filter(c=>
     c.statut!=="cancelled" &&
-    (c.lignes?.some(l=>l.prixId) || (c.prodType==="externe" && (c.moeExterneTotal||0)>0)) &&
+    (c.lignes?.some(l=>l.prixId) || (c.prodType==="externe" && (c.moeExterneTotal||0)>0) || (c.budgetPaiements||[]).length>0) &&
     (!filtStatut || c.statut===filtStatut)
   );
   renderBudgetRecap(cmds);
 
   // KPIs globaux
-  let totalPrevu=0, totalPaye=0;
-  cmds.forEach(c=>{ const t=getBudgetTotaux(c); totalPrevu+=t.totalPrevu; totalPaye+=t.totalPaye; });
+  let totalPrevu=0, totalPaye=0, totalReste=0;
+  cmds.forEach(c=>{ const t=getBudgetTotaux(c); totalPrevu+=t.totalPrevu; totalPaye+=t.totalPaye; totalReste+=t.reste; });
   const pctGlobal = totalPrevu>0 ? Math.round(totalPaye/totalPrevu*100) : 0;
 
   const kEl = document.getElementById("budget-kpis");
@@ -7979,7 +8112,7 @@ function renderBudget(){
     kpiCard("gd","Commandes avec budget",cmds.length,"liées à Prix & Marges")+
     kpiCard("am","Budget total prévu",fmt(totalPrevu),"matières + fournitures + impression")+
     kpiCard("gr","Déjà payé",fmt(totalPaye),pctGlobal+"% du budget")+
-    kpiCard("rd","Reste à payer",fmt(totalPrevu-totalPaye),"sortira de la caisse");
+    kpiCard("rd","Reste à payer",fmt(totalReste),"sortira de la caisse");
 
   // Liste des commandes — cartes accordéon
   const listEl = document.getElementById("budget-list");
@@ -8064,6 +8197,7 @@ function renderBudgetRecap(cmds){
     a.reste+=reste; a.cmds.add(x.c.id);
   }));
   const artList=Object.values(arts).sort((a,b)=>b.reste-a.reste);
+  const dejaAilleurs=artList.reduce((s,a)=>s+a.reste,0)-totalReste;   // payé sous un autre nom ou au-dessus du prévu
 
   const td="padding:8px 14px;";
   const lignesCmd=rows.map(x=>{
@@ -8083,7 +8217,8 @@ function renderBudgetRecap(cmds){
       <td style="${td}text-align:center;font-family:var(--mono);color:var(--tx2)">${a.qty||"—"}</td>
       <td style="${td}text-align:center;font-family:var(--mono);color:var(--tx3)">${a.cmds.size}</td>
       <td style="${td}text-align:right;font-family:var(--mono);font-weight:700;color:var(--rd2)">${fmt(a.reste)}</td>
-    </tr>`).join("");
+    </tr>`).join("")
+    + (dejaAilleurs>0 ? `<tr style="border-top:1px solid var(--br)"><td style="${td}color:var(--tx3)">Déjà payé en dehors de ces lignes</td><td></td><td></td><td style="${td}text-align:right;font-family:var(--mono);color:var(--gr3)">− ${fmt(dejaAilleurs)}</td></tr>` : "");
 
   const th=`style="${td}font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--tx3);`;
   box.innerHTML = rows.length ? `
@@ -8141,6 +8276,7 @@ function renderBudgetDetailHtml(c, t){
   const rows = t.lignes.map(l=>{
     const reste = l.totalPrevu - l.montantPaye;
     const artEsc = l.article.replace(/'/g,"\\'");
+    const aPayer = !l.horsListe && (!l.paye || (!l.manuel && reste>0));
     return `<tr style="border-top:1px solid var(--br)">
       <td style="padding:8px 16px;color:var(--tx);font-weight:500">${_rlEsc(l.article)}</td>
       <td style="padding:8px 16px;text-align:right;font-family:var(--mono);color:var(--tx2)">${fmtAr(l.pu)}</td>
@@ -8148,9 +8284,9 @@ function renderBudgetDetailHtml(c, t){
       <td style="padding:8px 16px;text-align:right;font-family:var(--mono);font-weight:700;color:var(--gd2)">${fmt(l.totalPrevu)}</td>
       <td style="padding:8px 16px;text-align:right;font-family:var(--mono);font-weight:700;color:${l.paye?"var(--gr3)":"var(--tx3)"}">${l.paye?fmt(l.montantPaye):"—"}</td>
       <td style="padding:8px 16px;text-align:right">
-        ${l.paye
-          ? `<button class="btn-sm danger" onclick="event.stopPropagation();deleteBudgetPay('${c.id}','${artEsc}')" style="padding:3px 9px;font-size:10px">Annuler</button>`
-          : `<button class="btn-sm gold" onclick="event.stopPropagation();openModalBudgetPay('${c.id}','${artEsc}',${l.totalPrevu})" style="padding:3px 12px;font-size:11px">Payer</button>`}
+        ${l.paye && l.manuel ? `<button class="btn-sm danger" onclick="event.stopPropagation();deleteBudgetPay('${c.id}','${artEsc}')" style="padding:3px 9px;font-size:10px">Annuler</button>` : ""}
+        ${l.paye && !l.manuel ? `<span style="font-size:10px;color:var(--tx3);margin-right:6px">via Traçabilité</span>` : ""}
+        ${aPayer ? `<button class="btn-sm gold" onclick="event.stopPropagation();openModalBudgetPay('${c.id}','${artEsc}',${reste})" style="padding:3px 12px;font-size:11px">Payer</button>` : ""}
       </td>
     </tr>`;
   }).join("");
@@ -8203,7 +8339,7 @@ function deleteBudgetPay(cmdId, article){
   if(!confirm("Annuler ce paiement ?")) return;
   const c = DB.commandes.find(x=>x.id===cmdId);
   if(!c) return;
-  c.budgetPaiements = (c.budgetPaiements||[]).filter(p=>p.article!==article);
+  c.budgetPaiements = (c.budgetPaiements||[]).filter(p=>cleArticle(p.article)!==cleArticle(article) || p.trace);
   save(); renderBudget();
 }
 
@@ -8345,6 +8481,7 @@ function saveVente(){
     DB.ventesDirectes.unshift(vente);
   }
   save(); closeModal("modal-vente");
+  if(document.getElementById("page-accueil")?.classList.contains("active")) setTimeout(()=>window.renderAccueil(),0);
 }
 
 function deleteVente(){
@@ -8352,6 +8489,7 @@ function deleteVente(){
   if(!id||!confirm("Supprimer cette vente ?")) return;
   DB.ventesDirectes=(DB.ventesDirectes||[]).filter(v=>v.id!==id);
   save(); closeModal("modal-vente");
+  if(document.getElementById("page-accueil")?.classList.contains("active")) setTimeout(()=>window.renderAccueil(),0);
 }
 
 function renderVentesDirectesPage(){
@@ -8568,7 +8706,10 @@ function destroyChart(id){ if(charts[id]){ charts[id].destroy(); delete charts[i
 function renderKPI(){
   const now=new Date();
   document.getElementById("kpi-month").textContent=MOIS[now.getMonth()]+" "+now.getFullYear();
-  const kpi=getCurrentKPI(); const g=DB.goals;
+  const kpi=Object.assign({},getCurrentKPI()); const g=Object.assign({},DB.goals);
+  let obj=null; try{ obj=window.objData?window.objData():null; }catch(e){}
+  if(obj){ kpi.ca=obj.rMois; g.ca=obj.objMois; if(DB.kpi[monthKey()]) DB.kpi[monthKey()].ca=obj.rMois; }
+  const inpCa=document.getElementById("inp-ca"); if(inpCa && obj){ inpCa.readOnly=true; inpCa.title="Calculé automatiquement : argent encaissé ce mois"; }
   ["commandes","ca","fb_new","ig","messages","posts","engage","collabs"].forEach(k=>{
     const el=document.getElementById("inp-"+k); if(el) el.value=kpi[k]||"";
   });
@@ -8770,8 +8911,10 @@ function getChiffresMois(moisKey){
   const mn = getMargeNette(moisKey);
   // Contrib enveloppes du mois (sur commandes soldées du mois)
   const contribM = (DB.enveloppes||[]).filter(e=>e.typeEnv!=="moe_auto").reduce((s,env)=>s+calcContribEnv(env,moisKey),0);
-  const totalSorties = chargesM + budgetM + salaireM + contribM;
-  const soldeCal = caEncaisse + ventesM - totalSorties;
+  const confieM = traceBilan(d=>d.startsWith(moisKey)).confie;
+  const totalSorties = chargesM + budgetM + salaireM + contribM + confieM;
+  const annulM = (DB.annulations||[]).filter(a=>(a.date||"").startsWith(moisKey)).reduce((s,a)=>s+(a.credit||0)-(a.debit||0),0);
+  const soldeCal = caEncaisse + ventesM + annulM - totalSorties;
   // Solde de départ du mois
   const soldeDepart = (DB.soldesDepart||[]).filter(sd=>sd.mois===moisKey).reduce((s,sd)=>s+(sd.montant||0),0);
   // Réconciliation du mois
@@ -9652,7 +9795,7 @@ const RESET_SECTIONS = [
   { id:'notes',      label:'Notes & Idées',       icon:'○', desc:'Notes quotidiennes et idées effacées' },
   { id:'stock',      label:'Stock & Inventaire',  icon:'▣', desc:'Produits et mouvements de stock supprimés' },
   { id:'prix',       label:'Prix & Marges',       icon:'◈', desc:'Catalogue prix supprimé' },
-  { id:'charges',    get label(){return 'Charges '+BN();},          icon:'◑', desc:'Toutes les charges supprimées' },
+  { id:'charges',    get label(){return 'Charges '+BN();},          icon:'◑', desc:'Charges supprimées (sauf achats saisis dans Traçabilité)' },
   { id:'goals',      label:'Objectifs (KPI)',     icon:'▲', desc:'Objectifs mensuels remis aux valeurs par défaut' },
   { id:'hashtags',   label:'Hashtags',            icon:'◈', desc:'Hashtags remis aux valeurs par défaut' },
 ];
@@ -9745,7 +9888,7 @@ function executeMvgReset(){
     switch(s.id){
       case 'tasks':     DB.tasks=[...init.tasks]; DB.customTasks=[]; break;
       case 'routine':   DB.routine={}; break;
-      case 'commandes': DB.commandes=[]; DB.nextCmdId=1; break;
+      case 'commandes': DB.commandes=[]; DB.annulations=[]; DB.suppressions=[]; DB.nextCmdId=1; break;
       case 'kpi':
         DB.kpi={};
         // Vider les inputs DOM immédiatement pour éviter saveKPI() de réinjecter les anciennes valeurs
@@ -9757,7 +9900,7 @@ function executeMvgReset(){
       case 'notes':     DB.notes={}; DB.ideas=''; break;
       case 'stock':     DB.stock={items:[],mouvements:[]}; break;
       case 'prix':      DB.prix=[]; break;
-      case 'charges':   DB.charges=[]; break;
+      case 'charges':   DB.charges=(DB.charges||[]).filter(c=>c.trace); break;   // les achats tracés se gèrent dans Traçabilité
       case 'goals':     DB.goals={...init.goals}; break;
       case 'hashtags':  DB.hashtags=[...init.hashtags]; break;
     }
@@ -10953,6 +11096,7 @@ const VD_CANAUX = {
   ventes_store:     { get label(){return "Store "+BN();},  ic: "🏪", cls: "gd" },
   ventes_facebook:  { label: "Facebook",   ic: "📘", cls: "bl" },
   ventes_instagram: { label: "Instagram",  ic: "📸", cls: "vi" },
+  ventes_autres:    { label: "WhatsApp / autres", ic: "💬", cls: "gr" },
 };
 
 // Convertit "dd/mm/yyyy" ou "yyyy-mm-dd" en objet Date comparable
@@ -10995,8 +11139,17 @@ function filtreVentes(periode) {
   renderVentesDirectes(_ventesData);
 }
 
-function renderVentesDirectes(data) {
-  if (!data) return;
+// Ventes de la page « Ventes directes » (dans la caisse) + anciennes ventes rapides (jamais entrées en caisse)
+function ventesPourAccueil() {
+  const old = DB.ventesRapides || {}, out = { ventes_store: [], ventes_facebook: [], ventes_instagram: [], ventes_autres: [] };
+  ["ventes_store","ventes_facebook","ventes_instagram"].forEach(k => (old[k] || []).forEach((v, i) => out[k].push(Object.assign({}, v, { _ref: i, _ancienne: true }))));
+  const canal = { "Boutique physique": "ventes_store", "Facebook": "ventes_facebook", "Instagram": "ventes_instagram" };
+  (DB.ventesDirectes || []).forEach(v => out[canal[v.canal] || "ventes_autres"].push({ article: v.article, date: v.date, prix: v.total || 0, _id: v.id }));
+  return out;
+}
+
+function renderVentesDirectes() {
+  const data = ventesPourAccueil();
   _ventesData = data;
 
   const bloc = document.getElementById("bloc-ventes-directes");
@@ -11024,9 +11177,10 @@ function renderVentesDirectes(data) {
     .reduce((s, c) => s + (c.montant || 0), 0);
 
   // ── KPIs globaux ──
+  const caAnciennes = toutesVentes.filter(v => v._ancienne).reduce((s, v) => s + (parseFloat(String(v.prix).replace(/\s/g,"").replace(",",".")) || 0), 0);
   const labelPeriode = { jour: "aujourd'hui", semaine: "cette semaine", mois: "ce mois", annee: "cette année" }[_ventesPeriode];
   document.getElementById("vd-kpis").innerHTML =
-    kpiCard("gd", "CA ventes directes", fmt(totalCA), labelPeriode) +
+    kpiCard("gd", "CA ventes directes", fmt(totalCA), labelPeriode + (caAnciennes ? " · dont " + fmt(caAnciennes) + " hors caisse" : "")) +
     kpiCard("gr", "Nb ventes", totalQty, "store + réseaux") +
     kpiCard("am", "CA commandes livrées", fmt(cmdCA), labelPeriode) +
     kpiCard("cy", "CA TOTAL", fmt(totalCA + cmdCA), "ventes + commandes");
@@ -11047,10 +11201,10 @@ function renderVentesDirectes(data) {
   // ── Tableau dernières ventes ──
   const triees = toutesVentes.sort((a, b) => parseVenteDate(b.date) - parseVenteDate(a.date)).slice(0, 30);
   document.getElementById("vd-table").innerHTML = triees.length
-    ? triees.map(v => `<tr onclick="MVGQuick.edit('${v._cle}',${v._i})" style="cursor:pointer">
+    ? triees.map(v => `<tr onclick="${v._ancienne ? "MVGQuick.edit('"+v._cle+"',"+v._ref+")" : "openModalVente('"+v._id+"')"}" style="cursor:pointer">
         <td style="font-family:var(--mono);font-size:11px;color:var(--tx3)">${v.date || "—"}</td>
         <td><span class="tag gold">${v._ic} ${v._canal}</span></td>
-        <td style="color:var(--tx)">${v.article || "—"}</td>
+        <td style="color:var(--tx)">${_rlEsc(v.article || "—")}${v._ancienne ? ' <span style="font-size:9px;color:var(--tx3)">(hors caisse)</span>' : ''}</td>
         <td style="font-family:var(--mono);color:var(--gd2);font-weight:700">${fmt(parseFloat(String(v.prix||0).replace(/\s/g,"").replace(",",".")))}</td>
       </tr>`).join("")
     : `<tr><td colspan="4" class="empty">Aucune vente sur cette période</td></tr>`;
@@ -11065,7 +11219,7 @@ function chargerVentesDirectes() {
   // Les ventes rapides (Store / Facebook / Instagram) sont stockées dans DB.ventesRapides
   // (synchronisées entre appareils). Remplace mvg_inject.js / MVG_WATCHER.pyw.
   if(!DB.ventesRapides) DB.ventesRapides={ventes_store:[],ventes_facebook:[],ventes_instagram:[],commandes:[]};
-  renderVentesDirectes(DB.ventesRapides);
+  renderVentesDirectes();
 }
 
 function init(){
@@ -11252,5 +11406,6 @@ BK.init();
 <script src="mvg_inventaire.js"></script>
 <script src="mvg_menu.js"></script>
 <script src="mvg_pointage.js"></script>
+<script src="mvg_trace.js"></script>
 </body>
 </html>

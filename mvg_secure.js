@@ -245,7 +245,11 @@
   function liste(d, col) { var p = col.split('.'), o = d; for (var i = 0; i < p.length; i++) { o = o && o[p[i]]; } return Array.isArray(o) ? o : null; }
   function titreItem(col, it) {
     var t = it.client || it.nom || it.article || it.libelle || it.motif || it.desc || '';
-    if (col === 'commandes') t = '#' + it.id + ' ' + (it.client || '') + (it.montant ? ' (' + Math.round(it.montant) + ' Ar)' : '');
+    if (col === 'commandes') {
+      t = '#' + it.id + ' ' + (it.client || '') + (it.montant ? ' (' + Math.round(it.montant) + ' Ar)' : '');
+      var s = (DB.suppressions || []).filter(function (x) { return x.cmdId === it.id; }).pop();
+      if (s && s.raison) t += ' — ' + s.raison + (s.note ? ' : ' + s.note : '');
+    }
     return String(t || it.id);
   }
   function versCorbeille(avant, apres, now) {
