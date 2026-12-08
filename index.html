@@ -3118,7 +3118,7 @@ tr:hover td{background:var(--s3);color:var(--tx)}
 </div>
 </div>
 <div class="overlay" id="modal-commande">
-<div class="modal" style="width:640px;max-width:99vw">
+<div class="modal" style="width:730px;max-width:99vw">
   <div id="cmd-color-bar" style="height:4px;border-radius:var(--r8) var(--r8) 0 0;background:var(--br);margin:-20px -20px 14px -20px"></div>
   <div class="modal-title" id="cmd-modal-title">Nouvelle commande</div>
   <input type="hidden" id="cmd-edit-id">
@@ -6190,7 +6190,7 @@ function saveCommande(){
   // KPI mois mis à jour avant save
   const mthOrders=DB.commandes.filter(c=>c.date&&c.date.startsWith(monthKey())&&c.statut!=="cancelled");
   const mk=monthKey(); if(!DB.kpi[mk]) DB.kpi[mk]={commandes:0,ca:0,fb_new:0,ig:0,messages:0,posts:0,engage:0,collabs:0};
-  DB.kpi[mk].commandes=mthOrders.length; DB.kpi[mk].ca=mthOrders.reduce((s,c)=>s+(c.montant||0),0);
+  DB.kpi[mk].commandes=mthOrders.length; DB.kpi[mk].ca=window.objData?window.objData().rMois:mthOrders.reduce((s,c)=>s+(c.montant||0),0);
   save(); // un seul appel — déclenche refreshAll()
   closeModal("modal-commande");
   document.getElementById("cmd-edit-id").value="";
@@ -11407,5 +11407,6 @@ BK.init();
 <script src="mvg_menu.js"></script>
 <script src="mvg_pointage.js"></script>
 <script src="mvg_trace.js"></script>
+<script src="mvg_tissus.js"></script>
 </body>
 </html>

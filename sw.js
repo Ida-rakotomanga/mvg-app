@@ -1,9 +1,9 @@
 /* MVG — service worker v2 : l'app s'ouvre sans internet.
    Installation TOLÉRANTE : seul index.html est indispensable. Un fichier secondaire
    manquant ne bloque plus le mode hors ligne (il est réparé par l'app ensuite). */
-const VERSION = 'mvg-v26';
+const VERSION = 'mvg-v27';
 const CRITICAL = ['index.html'];
-const OPTIONAL = ['mvg_mobile.js', 'mvg_options.js', 'mvg_secure.js', 'mvg_inventaire.js', 'mvg_menu.js', 'mvg_pointage.js', 'mvg_trace.js', 'fonts.css', 'chart.umd.js', 'xlsx.full.min.js', 'manifest.webmanifest',
+const OPTIONAL = ['mvg_mobile.js', 'mvg_options.js', 'mvg_secure.js', 'mvg_inventaire.js', 'mvg_menu.js', 'mvg_pointage.js', 'mvg_trace.js', 'mvg_tissus.js', 'fonts.css', 'chart.umd.js', 'xlsx.full.min.js', 'manifest.webmanifest',
                   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon-32.png'];
 
 self.addEventListener('install', (e) => {

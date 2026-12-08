@@ -198,6 +198,7 @@
       champ('Reçu', '<label style="font-size:12px"><input type="checkbox" id="trc-recu"> reçu fourni</label>') + champ('N° du reçu', '<input class="inp" id="trc-num">') + '</div>',
       'Enregistrer la sortie', function () {
         var chip = document.querySelector('#trc-chips .gold'); setMoi(v('trc-remis'));
+        if (window.tisAvantAchat && v('trc-personne') && nb('trc-montant') > 0 && /tissu|jersey|coton|wax/i.test((chip ? chip.textContent : '') + ' ' + v('trc-lib')) && !window.tisAvantAchat(v('trc-cmd'), 'Sortie rapide d\'argent')) return;
         fin(opRapide(DB, { montant: nb('trc-montant'), motif: chip ? chip.textContent : 'Autre', lib: v('trc-lib'), personne: v('trc-personne'), remisPar: v('trc-remis'), cmdId: v('trc-cmd'), invId: v('trc-inv'), qte: nb('trc-qte'), recu: $('trc-recu').checked, num: v('trc-num') }, meta()), '💸 Sortie enregistrée');
       });
   };
@@ -210,7 +211,7 @@
       champ('À qui ? *', inpNom('trc-personne')) + champ('Remis par', inpNom('trc-remis', moi())) +
       champ('Pour quoi faire ?', '<input class="inp" id="trc-motif" placeholder="Ex : courses fil et fermetures">', true) +
       champ('Retour attendu le', '<input class="inp" id="trc-retour" type="date" value="' + m.date + '">') + '</div>',
-      'Remettre l\'argent', function () { setMoi(v('trc-remis')); fin(opAvance(DB, { montant: nb('trc-montant'), personne: v('trc-personne'), remisPar: v('trc-remis'), motif: v('trc-motif'), retourPrevu: v('trc-retour') }, meta()), '💵 Argent confié — à justifier au retour'); });
+      'Remettre l\'argent', function () { setMoi(v('trc-remis')); if (window.tisAvantAchat && v('trc-personne') && nb('trc-montant') > 0 && /tissu|jersey|coton|wax/i.test(v('trc-motif')) && !window.tisAvantAchat('', 'Argent confié pour du tissu')) return; fin(opAvance(DB, { montant: nb('trc-montant'), personne: v('trc-personne'), remisPar: v('trc-remis'), motif: v('trc-motif'), retourPrevu: v('trc-retour') }, meta()), '💵 Argent confié — à justifier au retour'); });
   };
 
   var _nl = 0;
