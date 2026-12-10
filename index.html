@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-<meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://api.github.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'"><meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
+<meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; font-src 'self' data:; connect-src 'self' https://api.github.com https://tile.openstreetmap.org https://router.project-osrm.org; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'"><meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
 <title>MVG — Dashboard Stratégique v5</title>
 <meta name="theme-color" content="#070809">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1079,6 +1079,12 @@ tr:hover td{background:var(--s3);color:var(--tx)}
     </div>
     <div class="fg"><label class="lbl">Unité</label>
       <input type="text" class="inp" id="matiere-unite" placeholder="m, kg, pièce, rouleau...">
+    </div>
+    <div class="fg"><label class="lbl">Format d'achat — quantité par lot</label>
+      <input type="number" class="inp" id="matiere-lot-qte" min="0" step="any" placeholder="ex. 50 (vide = à l'unité)">
+    </div>
+    <div class="fg"><label class="lbl">Nom du lot</label>
+      <input type="text" class="inp" id="matiere-lot-nom" placeholder="rouleau, sachet, boîte...">
     </div>
     <div class="fg full"><label class="lbl">Notes</label>
       <input type="text" class="inp" id="matiere-notes" placeholder="Qualité, référence, remarques...">
@@ -3558,7 +3564,7 @@ function getMargeNette(moisKey){
 
   // Coût production commandes soldées
   const coutProdCmd = soldees.reduce((s,c)=>{
-    if(c.coutTotal) return s + Math.max(0, c.coutTotal - (c.recupRetour||0));
+    if(c.coutTotal) return s + Math.max(0, c.coutTotal - (c.recupRetour||0)) + (c.coutImprevus||0);
     const lignes = c.lignes||[];
     let cout = 0;
     lignes.forEach(l=>{
@@ -3567,7 +3573,7 @@ function getMargeNette(moisKey){
         if(prod) cout+=calcProduit(prod).cout*(l.qty||1);
       }
     });
-    return s + cout;
+    return s + cout + (c.coutImprevus||0);
   }, 0);
 
   // Coût production ventes directes
@@ -3610,7 +3616,7 @@ function getMargeNette(moisKey){
 
   // Détail par commande soldée (avec marge nette individuelle)
   const detail = soldees.map(c=>{
-    const cout = c.coutTotal||0;
+    const cout = (c.coutTotal||0) + (c.coutImprevus||0);
     const ca   = c.montant||0;
     const mb   = ca - cout;
     let contrib = 0;
@@ -4305,7 +4311,7 @@ function buildReleve(borneFn){
   // Versements clients (acomptes/soldes/corrections) — historisés et horodatés
   DB.commandes.filter(c=>c.statut!=="cancelled").forEach(c=>{
     if(c.versements && c.versements.length){
-      const labels = {acompte_initial:"Acompte",versement_manuel:"Versement",solde_auto_soldee:"Solde (mise en Soldée)",correction:"Correction / remboursement",retour_remb:"Retour client — remboursement"};
+      const labels = {acompte_initial:"Acompte",versement_manuel:"Versement",solde_auto_soldee:"Solde (mise en Soldée)",correction:"Correction / remboursement",retour_remb:"Retour client — remboursement",encaisse_coursier:"Encaissé par le coursier"};
       let cum = 0;
       c.versements.forEach((v,idx)=>{
         const lbl = labels[v.type]||"Versement";
@@ -6072,7 +6078,8 @@ function onClientSelect(){
 
 function saveCommande(){
   const editId=document.getElementById("cmd-edit-id").value;
-  const total = Math.max(0, _cmdLignes.reduce((s,l)=>s+(l.pu||0)*(l.qty||1),0) - (editId ? ((DB.commandes.find(c=>c.id===editId)||{}).reductionRetour||0) : 0));
+  const _ac = editId ? (DB.commandes.find(c=>c.id===editId)||{}) : {};
+  const total = Math.max(0, _cmdLignes.reduce((s,l)=>s+(l.pu||0)*(l.qty||1),0) - (_ac.reductionRetour||0) + (_ac.supplementImprevus||0));
   const artStr = _cmdLignes.filter(l=>l.article).map(l=>`${_rlEsc(l.article)} x${l.qty}`).join(", ");
   const statut = document.getElementById("cmd-statut").value;
   // Acompte saisi par l'utilisateur — JAMAIS écrasé automatiquement
@@ -6197,7 +6204,8 @@ function saveCommande(){
     budgetPaiements: ancienneCmd?.budgetPaiements ? [...ancienneCmd.budgetPaiements] : [],
     historiqueStatuts: ancienneCmd?.historiqueStatuts ? [...ancienneCmd.historiqueStatuts] : [],
     production: ancienneCmd?.production ? {...ancienneCmd.production} : {},
-    retours: ancienneCmd?.retours, refaites: ancienneCmd?.refaites, retourClos: ancienneCmd?.retourClos, recupRetour: ancienneCmd?.recupRetour, reductionRetour: ancienneCmd?.reductionRetour, refaiteDe: ancienneCmd?.refaiteDe
+    retours: ancienneCmd?.retours, refaites: ancienneCmd?.refaites, retourClos: ancienneCmd?.retourClos, recupRetour: ancienneCmd?.recupRetour, reductionRetour: ancienneCmd?.reductionRetour, refaiteDe: ancienneCmd?.refaiteDe,
+    imprevus: ancienneCmd?.imprevus, coutImprevus: ancienneCmd?.coutImprevus, supplementImprevus: ancienneCmd?.supplementImprevus
   };
   if(editId){ const idx=DB.commandes.findIndex(c=>c.id===editId); if(idx>=0) DB.commandes[idx]=data; }
   else DB.commandes.push(data);
@@ -8053,12 +8061,16 @@ function openModalMatiere(id){
     document.getElementById("matiere-categorie").value = m.categorie||"Tissu";
     document.getElementById("matiere-unite").value     = m.unite||"";
     document.getElementById("matiere-notes").value     = m.notes||"";
+    document.getElementById("matiere-lot-qte").value   = m.lotQte||"";
+    document.getElementById("matiere-lot-nom").value   = m.lotNom||"";
     _mpLignes = (m.prix||[]).map(l=>({...l}));
   } else {
     document.getElementById("matiere-nom").value       = "";
     document.getElementById("matiere-categorie").value = "Tissu";
     document.getElementById("matiere-unite").value     = "";
     document.getElementById("matiere-notes").value     = "";
+    document.getElementById("matiere-lot-qte").value   = "";
+    document.getElementById("matiere-lot-nom").value   = "";
     _mpLignes = [];
   }
   buildMatiereFournisseurDOM();
@@ -8075,6 +8087,8 @@ function saveMatiere(){
     categorie: document.getElementById("matiere-categorie").value,
     unite:     document.getElementById("matiere-unite").value.trim(),
     notes:     document.getElementById("matiere-notes").value.trim(),
+    lotQte:    parseFloat(document.getElementById("matiere-lot-qte").value)||0,
+    lotNom:    document.getElementById("matiere-lot-nom").value.trim(),
     prix:      _mpLignes.filter(l=>l.fournisseurId||l.prixUnitaire).map(l=>({...l}))
   };
   if(!DB.matieresPremieres) DB.matieresPremieres=[];
@@ -11521,5 +11535,8 @@ BK.init();
 <script src="mvg_tissus.js"></script>
 <script src="mvg_retours.js"></script>
 <script src="mvg_budcmd.js"></script>
+<script src="mvg_plan.js"></script>
+<script src="mvg_imprevus.js"></script>
+<script src="mvg_tournees.js"></script>
 </body>
 </html>

@@ -35,10 +35,24 @@
       petits: reguliers.filter(function (p) { return p.longueur > EPS && p.longueur < besoin - EPS && !utilisees.some(function (u) { return u.p === p; }); }),
       irreguliers: L.filter(function (p) { return p.irregulier; }) };
   }
-  function metrageDe(db, prixId) { var m = T(db).metrages[prixId]; return m && m.m > 0 ? m.m : 0; }
+  // Métrage d'une pièce : celui saisi dans « Métrage par article », sinon estimé depuis la ligne tissu de Prix & Marges
+  function metrageSaisi(db, prixId) { var m = T(db).metrages[prixId]; return m && m.m > 0 ? m.m : 0; }
+  function metrageEstime(db, prixId) {
+    var p = (db.prix || []).find(function (x) { return x.id === prixId; }); if (!p) return 0;
+    var l = (p.matieres || []).find(function (m) { return /tissu|jersey|coton|wax|denim|molleton|polaire|satin|piqu|lin\b/i.test(m.article || '') && !/thermocollant|entoilage|\bfil\b/i.test(m.article || '') && m.qty > 0 && m.qty <= 10; });
+    return l ? r2(l.qty) : 0;
+  }
+  function metrageDe(db, prixId) { return metrageSaisi(db, prixId) || metrageEstime(db, prixId); }
   function compatible(db, prixId, refId) {
-    var m = T(db).metrages[prixId]; if (!m || !m.matieres || !m.matieres.length) return true;
-    var r = refDe(db, refId); return !!r && m.matieres.indexOf(r.matiere) >= 0;
+    var m = T(db).metrages[prixId], r = refDe(db, refId);
+    if (m && m.matieres && m.matieres.length) return !!r && m.matieres.indexOf(r.matiere) >= 0;
+    // Sans précision : si le nom du tissu dans Prix & Marges cite une matière connue (« Tissu piqué »), on ne propose que celle-là
+    var p = (db.prix || []).find(function (x) { return x.id === prixId; }), n = function (s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); };
+    var noms = (p && p.matieres || []).map(function (x) { return n(x.article); }).join(' | ');
+    var FAB = ['jersey', 'coton', 'pique', 'wax', 'denim', 'jean', 'molleton', 'polaire', 'satin', 'lin', 'lycra', 'polyester', 'gabardine', 'popeline', 'velours', 'toile', 'drill'];
+    var cites = FAB.filter(function (w) { return new RegExp('\\b' + w).test(noms); });
+    T(db).refs.forEach(function (x) { var mt = n(x.matiere); if (mt && noms.indexOf(mt) >= 0 && cites.indexOf(mt) < 0) cites.push(mt); });
+    return !cites.length || (!!r && cites.some(function (w) { return n(r.matiere).indexOf(w) >= 0 || w.indexOf(n(r.matiere)) >= 0; }));
   }
   // Pour chaque article d'une commande : ce que les restes couvrent
   function verifierCommande(db, cmd, choix, pool) {
@@ -278,7 +292,7 @@
       var mats = matieres();
       h += '<div class="mvg-note">Mètres de tissu pour UNE pièce. Créez un article par taille dans Prix &amp; Marges (T-shirt 2 ans, 4 ans, M…). Laissez les tissus décochés si tous conviennent.</div>' + ((DB.prix || []).slice().sort(function (a, b) { return String(a.nom).localeCompare(String(b.nom), 'fr'); }).map(function (p) {
         var m = t.metrages[p.id] || {};
-        return '<div class="trc-card" data-p="' + E(p.id) + '"><div class="trc-top" style="align-items:center"><b>' + E(p.nom || 'Sans nom') + '</b><span><input class="inp" type="number" min="0" step="0.05" inputmode="decimal" style="width:90px" value="' + (m.m || '') + '" placeholder="0,00" onchange="tisMetrage(this)"> m</span></div>' + (mats.length ? '<div class="trc-sub">' + mats.map(function (x) { return '<label style="margin-right:10px"><input type="checkbox" value="' + E(x) + '"' + ((m.matieres || []).indexOf(x) >= 0 ? ' checked' : '') + ' onchange="tisMetrage(this)"> ' + E(x) + '</label>'; }).join('') + '</div>' : '') + '</div>';
+        return '<div class="trc-card" data-p="' + E(p.id) + '"><div class="trc-top" style="align-items:center"><b>' + E(p.nom || 'Sans nom') + '</b><span><input class="inp" type="number" min="0" step="0.05" inputmode="decimal" style="width:90px" value="' + (m.m || '') + '" placeholder="' + (metrageEstime(DB, p.id) ? '≈ ' + String(metrageEstime(DB, p.id)).replace('.', ',') : '0,00') + '" onchange="tisMetrage(this)"> m</span>' + (!m.m && metrageEstime(DB, p.id) ? '<span class="trc-sub" style="width:100%">Estimé depuis Prix &amp; Marges (' + M(metrageEstime(DB, p.id)) + ') — déjà utilisé ; saisissez une valeur pour le corriger.</span>' : '') + '</div>' + (mats.length ? '<div class="trc-sub">' + mats.map(function (x) { return '<label style="margin-right:10px"><input type="checkbox" value="' + E(x) + '"' + ((m.matieres || []).indexOf(x) >= 0 ? ' checked' : '') + ' onchange="tisMetrage(this)"> ' + E(x) + '</label>'; }).join('') + '</div>' : '') + '</div>';
       }).join('') || vide('Aucun article dans Prix & Marges.'));
     } else if (ST.vueT === 'liste') {
       h += t.refs.map(function (r) { var n = L.filter(function (p) { return p.refId === r.id; }).length; return '<div class="trc-card"><div class="trc-top"><b>' + E(nomRef(DB, r.id)) + '</b><span class="trc-sub">' + n + ' morceau(x)</span><button class="btn-sm danger" onclick="tisSupprRef(\'' + E(r.id) + '\')">×</button></div></div>'; }).join('') || vide('Aucun tissu créé.');
@@ -306,14 +320,15 @@
 
   /* ── Vérification avant achat ── */
   function phrase(o) {
-    if (!o.besoin) return { niv: 'info', t: o.nom + ' : métrage non renseigné, impossible de vérifier les restes.' };
+    if (!o.besoin) return { niv: 'info', t: o.nom + ' : métrage inconnu, restes non vérifiés pour l\'instant (à compléter plus tard dans Tissus & chutes → Métrage par article).' };
+    var est = !metrageSaisi(DB, o.prixId) ? ' (métrage estimé depuis Prix & Marges : ' + M(o.besoin) + ' par pièce)' : '';
     var r = o.v, irr = r.irreguliers.length ? ' ' + r.irreguliers.length + ' reste(s) irrégulier(s) à vérifier à la main.' : '';
     var src = r.utilisees.map(function (u) { return M(u.avant) + ' ' + nomRef(DB, u.p.refId) + ' (' + origine(u.p) + ')'; }).join(', ');
     var choisir = o.refId ? '' : ' Choisissez le tissu pour confirmer la couleur.';
-    if (r.couvert >= o.qty) return { niv: 'ok', t: o.nom + ' × ' + o.qty + ' : reste disponible, achat inutile — ' + src + '.' + choisir };
-    if (r.couvert > 0) return { niv: 'ok', t: o.nom + ' : les restes font ' + r.couvert + ' pièce(s), achetez pour ' + (o.qty - r.couvert) + ' seulement — ' + src + '.' + choisir };
-    if (r.petits.length) return { niv: 'petit', t: o.nom + ' : des restes existent (' + r.petits.map(function (p) { return M(p.longueur); }).join(', ') + ') mais trop petits pour ' + M(o.besoin) + ' par pièce.' + irr };
-    return { niv: irr ? 'petit' : 'rien', t: o.nom + ' : aucun reste utilisable.' + irr };
+    if (r.couvert >= o.qty) return { niv: 'ok', t: o.nom + ' × ' + o.qty + ' : reste disponible, achat inutile — ' + src + '.' + choisir + est };
+    if (r.couvert > 0) return { niv: 'ok', t: o.nom + ' : les restes font ' + r.couvert + ' pièce(s), achetez pour ' + (o.qty - r.couvert) + ' seulement — ' + src + '.' + choisir + est };
+    if (r.petits.length) return { niv: 'petit', t: o.nom + ' : des restes existent (' + r.petits.map(function (p) { return M(p.longueur); }).join(', ') + ') mais trop petits pour ' + M(o.besoin) + ' par pièce.' + irr + est };
+    return { niv: irr ? 'petit' : 'rien', t: o.nom + ' : aucun reste utilisable.' + irr + est };
   }
   window.tisAvantAchat = function (cmdId, contexte) {
     var restes = [], t = T(DB);
@@ -349,6 +364,15 @@
       return '<div style="margin-top:6px"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span>' + E(o.nom) + '</span><select class="inp" style="width:auto;padding:2px 6px;font-size:11px" data-p="' + E(o.prixId) + '" onchange="tisChoix(this)">' + optRefs(o.refId) + '</select></div><div style="color:' + col[p.niv] + '">' + E(p.t) + '</div></div>';
     }).join('') + (T(DB).refs.length ? '' : '<div class="trc-sub">Créez vos tissus dans Production &amp; Stock → Tissus &amp; chutes.</div>') + '</div>';
   }
+  window.tisMetrageInfo = function (prixId) { return { saisi: metrageSaisi(DB, prixId), estime: metrageEstime(DB, prixId) }; };
+  window.tisCouverture = function (ids) {
+    var pool = copiePool(DB), res = {};
+    (ids || []).forEach(function (id) {
+      var c = (DB.commandes || []).find(function (x) { return x.id === id; }); if (!c) return;
+      verifierCommande(DB, c, null, pool).forEach(function (o) { if (o.v && o.v.couvert) res[id + '|' + o.prixId] = o.v.couvert; });
+    });
+    return res;
+  };
   window.tisCopierChoix = function (id) { ST.choix = Object.assign({}, T(DB).choix[id] || {}); blocCommande(); };
   window.tisChoix = function (sel) { ST.choix[sel.getAttribute('data-p')] = sel.value; blocCommande(); };
   var _ult = window.updateLigneTotaux;

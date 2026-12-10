@@ -45,6 +45,13 @@
     '  .overlay{align-items:flex-start;padding:calc(10px + env(safe-area-inset-top)) 6px 10px;overflow-y:auto}' +
     '  .modal{padding:16px!important;max-height:none!important}' +
     '  .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}' +
+    // Barres d'en-tête (recherche, tri, filtres, export) : passent à la ligne au lieu de sortir de l'écran
+    '  .sh{flex-wrap:wrap;row-gap:6px}' +
+    '  .sh>div,.sh>span:not(.sh-title){flex-wrap:wrap;max-width:100%}' +
+    '  .sh .inp,.sh select{max-width:100%}' +
+    '  .g2,.g21,.g3{grid-template-columns:minmax(0,1fr)!important}' +
+    '  div:has(>#benef-btn-annee),div:has(>div>#benef-btn-annee){flex-wrap:wrap}' +
+    '  #page-benefices [style*="repeat(5,1fr)"]{grid-template-columns:repeat(2,minmax(0,1fr))!important}' +
     '}' +
     '@media(max-width:480px){.form-grid{grid-template-columns:1fr!important}}';
   var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
@@ -448,7 +455,7 @@
       return caches.open(v[0] || 'mvg-v1');
     });
   }
-  var OFF_FILES = ['index.html', 'mvg_mobile.js', 'mvg_options.js', 'mvg_secure.js', 'mvg_inventaire.js', 'mvg_menu.js', 'mvg_pointage.js', 'mvg_trace.js', 'mvg_tissus.js', 'mvg_retours.js', 'mvg_budcmd.js', 'fonts.css', 'chart.umd.js', 'xlsx.full.min.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon-32.png'];
+  var OFF_FILES = ['index.html', 'mvg_mobile.js', 'mvg_options.js', 'mvg_secure.js', 'mvg_inventaire.js', 'mvg_menu.js', 'mvg_pointage.js', 'mvg_trace.js', 'mvg_tissus.js', 'mvg_retours.js', 'mvg_budcmd.js', 'mvg_plan.js', 'mvg_imprevus.js', 'mvg_tournees.js', 'leaflet.js', 'leaflet.css', 'fonts.css', 'chart.umd.js', 'xlsx.full.min.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon-32.png'];
   function offlineCheck() {
     if (!('serviceWorker' in navigator) || !window.caches) return Promise.resolve({ ok: false, unsupported: true, missing: [] });
     return navigator.serviceWorker.getRegistration().then(function (reg) {

@@ -48,6 +48,8 @@
       '<button type="button" class="btn-sm" id="bd-toggle" style="padding:2px 8px;font-size:10px">' + (_ouvert ? 'Masquer ▴' : 'Détail ▾') + '</button>' +
       (enreg ? '<button type="button" class="btn-sm" id="bd-aller" style="padding:2px 8px;font-size:10px">Voir dans Budget →</button>' : '') + '</span></div>' +
       '<div style="height:5px;background:var(--s2);border-radius:4px;overflow:hidden;margin-top:6px"><div style="width:' + Math.min(100, t.pct) + '%;height:100%;background:' + col + '"></div></div>';
+    var resume = enreg && window.planResumeCmd ? window.planResumeCmd(cmd(c.id)) : '';
+    if (resume) html += '<div style="font-size:11px;color:var(--tx2);margin-top:5px">🧵 Matières : ' + E(resume) + '</div>';
     if (_ouvert) {
       html += '<table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:11.5px"><thead><tr style="color:var(--tx3);font-size:9.5px;text-transform:uppercase">' +
         '<td style="padding:4px 2px">Article</td><td style="padding:4px 2px;text-align:right">Prévu</td><td style="padding:4px 2px;text-align:right">Payé</td><td></td></tr></thead><tbody>' +

@@ -1,9 +1,11 @@
 /* MVG — service worker v2 : l'app s'ouvre sans internet.
    Installation TOLÉRANTE : seul index.html est indispensable. Un fichier secondaire
    manquant ne bloque plus le mode hors ligne (il est réparé par l'app ensuite). */
-const VERSION = 'mvg-v33';
+const VERSION = 'mvg-v39';
 const CRITICAL = ['index.html'];
-const OPTIONAL = ['mvg_mobile.js', 'mvg_options.js', 'mvg_secure.js', 'mvg_inventaire.js', 'mvg_menu.js', 'mvg_pointage.js', 'mvg_trace.js', 'mvg_tissus.js', 'mvg_retours.js', 'mvg_budcmd.js', 'fonts.css', 'chart.umd.js', 'xlsx.full.min.js', 'manifest.webmanifest',
+const TUILES = 'mvg-tuiles';   // cache des cartes, non effacé à chaque mise à jour
+async function limiter(c) { const k = await c.keys(); if (k.length > 3000) for (const x of k.slice(0, k.length - 3000)) await c.delete(x); }
+const OPTIONAL = ['mvg_mobile.js', 'mvg_options.js', 'mvg_secure.js', 'mvg_inventaire.js', 'mvg_menu.js', 'mvg_pointage.js', 'mvg_trace.js', 'mvg_tissus.js', 'mvg_retours.js', 'mvg_budcmd.js', 'mvg_plan.js', 'mvg_imprevus.js', 'mvg_tournees.js', 'leaflet.js', 'leaflet.css', 'fonts.css', 'chart.umd.js', 'xlsx.full.min.js', 'manifest.webmanifest',
                   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon-32.png'];
 
 self.addEventListener('install', (e) => {
@@ -25,7 +27,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== TUILES).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -34,6 +36,20 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  // Morceaux de carte OpenStreetMap : gardés en mémoire (cache séparé, gardé entre versions) pour s'afficher hors ligne
+  if (url.hostname === 'tile.openstreetmap.org') {
+    e.respondWith((async () => {
+      const c = await caches.open(TUILES);
+      const hit = await c.match(req);
+      if (hit) return hit;
+      try {
+        const r = await fetch(req);
+        if (r && (r.ok || r.type === 'opaque')) { await c.put(req, r.clone()); e.waitUntil(limiter(c)); }
+        return r;
+      } catch (_) { return new Response('', { status: 504 }); }
+    })());
+    return;
+  }
   if (url.origin !== self.location.origin) return; // GitHub (synchro) etc. : jamais intercepté
 
   const isNav = req.mode === 'navigate';
