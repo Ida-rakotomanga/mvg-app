@@ -82,3 +82,63 @@
     window[n] = function () { var r = f.apply(this, arguments); rafraichir(); return r; };
   });
 })();
+
+/* Boutons « tout en haut » / « tout en bas » : sur toutes les pages et dans les fenêtres ouvertes. */
+(function () {
+  'use strict';
+  var st = document.createElement('style');
+  st.textContent = '.mvg-hb{position:fixed;right:12px;top:50%;transform:translateY(-50%);z-index:1300;display:flex;flex-direction:column;gap:8px}' +
+    '.mvg-hb button{width:40px;height:40px;border-radius:50%;border:1px solid var(--gd);background:var(--s2);color:var(--gd2);font-size:18px;line-height:1;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.5);opacity:.85;display:none;padding:0}' +
+    '.mvg-hb button:hover{opacity:1;background:var(--s3)}' +
+    '@media print{.mvg-hb{display:none}}';
+  document.head.appendChild(st);
+  var box = document.createElement('div'); box.className = 'mvg-hb';
+  box.innerHTML = '<button type="button" id="mvg-haut" title="Tout en haut" aria-label="Tout en haut">▲</button><button type="button" id="mvg-bas" title="Tout en bas" aria-label="Tout en bas">▼</button>';
+  document.body.appendChild(box);
+  var bH = box.firstChild, bB = box.lastChild;
+
+  function defile(el) {
+    if (!el) return false;
+    if (el === document.scrollingElement) return el.scrollHeight > window.innerHeight + 5;
+    var o = getComputedStyle(el).overflowY;
+    return (o === 'auto' || o === 'scroll') && el.scrollHeight > el.clientHeight + 5 && el.offsetParent !== null;
+  }
+  // Ce qui défile : la fenêtre ouverte au premier plan, sinon la page
+  function cible() {
+    var ov = [].slice.call(document.querySelectorAll('.overlay.open, #modal-suppr, #modal-retour, .rg-ov, .dg-ov'))
+      .filter(function (o) { return o.offsetParent !== null || getComputedStyle(o).position === 'fixed' && getComputedStyle(o).display !== 'none'; });
+    if (ov.length) {
+      var top = ov.sort(function (a, b) { return (parseInt(getComputedStyle(b).zIndex) || 0) - (parseInt(getComputedStyle(a).zIndex) || 0); })[0];
+      var m = [top].concat([].slice.call(top.querySelectorAll('.modal, .rg-res, .dg-box'))).filter(defile);
+      return m[0] || null;
+    }
+    var c = [].slice.call(document.querySelectorAll('.content')).filter(defile)[0];
+    if (c) return c;
+    return defile(document.scrollingElement) ? document.scrollingElement : null;
+  }
+  var _raf = 0;
+  function maj() {
+    _raf = 0;
+    var el = cible();
+    if (!el) { bH.style.display = bB.style.display = 'none'; return; }
+    var y = el === document.scrollingElement ? window.scrollY : el.scrollTop;
+    var h = el === document.scrollingElement ? window.innerHeight : el.clientHeight;
+    bH.style.display = y > 80 ? 'block' : 'none';
+    bB.style.display = y + h < el.scrollHeight - 80 ? 'block' : 'none';
+  }
+  function plusTard() { if (!_raf) _raf = requestAnimationFrame(maj); }
+  function aller(bas) {
+    var el = cible(); if (!el) return;
+    var y = bas ? el.scrollHeight : 0;
+    if (el === document.scrollingElement) window.scrollTo({ top: y, behavior: 'smooth' });
+    else el.scrollTo({ top: y, behavior: 'smooth' });
+  }
+  bH.onclick = function () { aller(false); };
+  bB.onclick = function () { aller(true); };
+  document.addEventListener('scroll', plusTard, true);
+  window.addEventListener('resize', plusTard);
+  document.addEventListener('click', function () { setTimeout(plusTard, 250); }, true);
+  document.addEventListener('keydown', function () { setTimeout(plusTard, 250); }, true);
+  setInterval(maj, 1500);
+  maj();
+})();

@@ -5949,6 +5949,7 @@ function renderCommandes(){
           </div>
           <div class="cmd-card-name" onclick="editCommande('${c.id}')" style="cursor:pointer">${_rlEsc(c.client)}</div>
           <div class="cmd-card-info" onclick="editCommande('${c.id}')" style="cursor:pointer">${fmt(c.montant)}<br>${(c.articles||"").slice(0,30)}${(c.articles||"").length>30?"...":""}</div>
+          ${window.bdPastille?window.bdPastille(c):""}
           ${etapes.length?`<div class="prod-progress-bar" style="margin-top:4px"><div class="prod-progress-fill" style="width:${pct}%;background:${cmdCol.bg}"></div></div><div style="font-family:var(--mono);font-size:9px;color:var(--tx3)">${done}/${etapes.length} étapes</div>`:""}
         </div>`;
       }).join("")||`<div style="font-size:11px;color:var(--tx3);text-align:center;padding:12px">Vide</div>`}
@@ -5969,7 +5970,7 @@ function renderCmdTable(){
       <td style="font-family:var(--mono);color:var(--gd2)">#${c.id}</td>
       <td><div style="font-weight:500;color:var(--tx)">${_rlEsc(c.client)}${window.rtBadge?window.rtBadge(c):""}</div><div style="font-size:11px;color:var(--tx3)">${_rlEsc(c.phone||"")}</div></td>
       <td style="max-width:160px;font-size:11px">${c.articles||""}</td>
-      <td><div style="color:var(--gd2);font-family:var(--mono)">${fmt(c.montant)}</div>${c.acompte>0?`<div style="font-size:11px;color:var(--tx3)">Reste: ${fmt(Math.max(0,resto))}</div>`:""}
+      <td><div style="color:var(--gd2);font-family:var(--mono)">${fmt(c.montant)}</div>${c.acompte>0?`<div style="font-size:11px;color:var(--tx3)">Reste: ${fmt(Math.max(0,resto))}</div>`:""}${window.bdPastille?window.bdPastille(c):""}
       </td>
       <td>${cmdStatusBadge(c.statut)}</td>
       <td style="font-family:var(--mono);font-size:11px">${c.date||""}</td>
@@ -11519,5 +11520,6 @@ BK.init();
 <script src="mvg_trace.js"></script>
 <script src="mvg_tissus.js"></script>
 <script src="mvg_retours.js"></script>
+<script src="mvg_budcmd.js"></script>
 </body>
 </html>
