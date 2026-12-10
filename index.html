@@ -3245,6 +3245,7 @@ tr:hover td{background:var(--s3);color:var(--tx)}
     <button class="btn-sm" onclick="closeModal('modal-commande')">Annuler</button>
     <button class="btn-sm" id="btn-facture-cmd" style="display:none;border-color:var(--cy2);color:var(--cy2)" onclick="genererFactureDepuisModal()">🧾 Facture</button>
     <button class="btn-sm" id="btn-dup-cmd" style="display:none" onclick="dupliquerCommande(document.getElementById('cmd-edit-id').value)" title="Crée une copie à partir de la commande enregistrée">⧉ Dupliquer</button>
+    <button class="btn-sm" id="btn-ret-cmd" style="display:none" onclick="retourClient(document.getElementById('cmd-edit-id').value)" title="Le client rend la marchandise : remboursement, solde abandonné ou refaite gratuite">↩ Retour client</button>
     <button class="btn-sm danger" id="btn-delete-cmd" style="margin-left:auto;display:none" onclick="deleteCommande()">Supprimer</button>
   </div>
 </div>
@@ -3541,7 +3542,7 @@ function getTotalContribEnveloppes(){
 function getMargeNette(moisKey){
   // Commandes soldées (100% payées)
   const soldees = DB.commandes.filter(c=>
-    c.statut==="soldee" &&
+    (c.statut==="soldee" || (c.statut==="delivered" && (c.retourClos || c.refaiteDe))) &&
     (!moisKey || (c.date||"").startsWith(moisKey))
   );
 
@@ -3557,7 +3558,7 @@ function getMargeNette(moisKey){
 
   // Coût production commandes soldées
   const coutProdCmd = soldees.reduce((s,c)=>{
-    if(c.coutTotal) return s + c.coutTotal;
+    if(c.coutTotal) return s + Math.max(0, c.coutTotal - (c.recupRetour||0));
     const lignes = c.lignes||[];
     let cout = 0;
     lignes.forEach(l=>{
@@ -4304,7 +4305,7 @@ function buildReleve(borneFn){
   // Versements clients (acomptes/soldes/corrections) — historisés et horodatés
   DB.commandes.filter(c=>c.statut!=="cancelled").forEach(c=>{
     if(c.versements && c.versements.length){
-      const labels = {acompte_initial:"Acompte",versement_manuel:"Versement",solde_auto_soldee:"Solde (mise en Soldée)",correction:"Correction / remboursement"};
+      const labels = {acompte_initial:"Acompte",versement_manuel:"Versement",solde_auto_soldee:"Solde (mise en Soldée)",correction:"Correction / remboursement",retour_remb:"Retour client — remboursement"};
       let cum = 0;
       c.versements.forEach((v,idx)=>{
         const lbl = labels[v.type]||"Versement";
@@ -4312,7 +4313,8 @@ function buildReleve(borneFn){
         cum += mt;
         const reste = Math.max(0,(c.montant||0)-cum);
         const nom = c.client||"Le client";
-        let why = v.type==="acompte_initial" ? nom+" a versé un acompte pour la commande #"+c.id+"."
+        let why = v.type==="retour_remb" ? "Retour client sur la commande #"+c.id+" : "+nom+" est remboursé de "+fmt(Math.abs(mt))+" (la marchandise revient ou reste chez le client, voir la fiche de la commande)."
+          : v.type==="acompte_initial" ? nom+" a versé un acompte pour la commande #"+c.id+"."
           : v.type==="solde_auto_soldee" ? "Le reste de la commande #"+c.id+" a été encaissé au passage en « Soldée » : "+nom+" a fini de payer."
           : v.type==="correction" ? "Correction ou remboursement sur la commande #"+c.id+" : "+fmt(Math.abs(mt))+" "+(mt<0?"rendus à "+nom+" (ou saisie corrigée à la baisse)":"ajoutés")+"."
           : nom+" a versé une somme sur la commande #"+c.id+".";
@@ -5965,7 +5967,7 @@ function renderCmdTable(){
     const resto=(c.montant||0)-(c.acompte||0);
     return `<tr>
       <td style="font-family:var(--mono);color:var(--gd2)">#${c.id}</td>
-      <td><div style="font-weight:500;color:var(--tx)">${_rlEsc(c.client)}</div><div style="font-size:11px;color:var(--tx3)">${_rlEsc(c.phone||"")}</div></td>
+      <td><div style="font-weight:500;color:var(--tx)">${_rlEsc(c.client)}${window.rtBadge?window.rtBadge(c):""}</div><div style="font-size:11px;color:var(--tx3)">${_rlEsc(c.phone||"")}</div></td>
       <td style="max-width:160px;font-size:11px">${c.articles||""}</td>
       <td><div style="color:var(--gd2);font-family:var(--mono)">${fmt(c.montant)}</div>${c.acompte>0?`<div style="font-size:11px;color:var(--tx3)">Reste: ${fmt(Math.max(0,resto))}</div>`:""}
       </td>
@@ -5973,7 +5975,7 @@ function renderCmdTable(){
       <td style="font-family:var(--mono);font-size:11px">${c.date||""}</td>
       <td><div style="font-size:11px;color:var(--tx3)">${LIVRAISON_LABELS[c.livraison]||""}</div>${c.dateLivraison?`<div style="font-size:11px;color:var(--am2)">${c.dateLivraison}</div>`:""}</td>
       <td style="max-width:120px;font-size:11px;color:var(--tx3)">${_rlEsc(c.notes||"")}</td>
-      <td style="white-space:nowrap"><button class="btn-sm" onclick="editCommande('${c.id}')" style="padding:3px 8px">Éditer</button> <button class="btn-sm" onclick="dupliquerCommande('${c.id}')" style="padding:3px 8px" title="Dupliquer cette commande">⧉</button></td>
+      <td style="white-space:nowrap"><button class="btn-sm" onclick="editCommande('${c.id}')" style="padding:3px 8px">Éditer</button> <button class="btn-sm" onclick="dupliquerCommande('${c.id}')" style="padding:3px 8px" title="Dupliquer cette commande">⧉</button> <button class="btn-sm" onclick="retourClient('${c.id}')" style="padding:3px 8px" title="Retour client (remboursement, solde abandonné, refaite)">↩</button></td>
     </tr>`;
   }).join(""):`<tr><td colspan="9" class="empty">Aucune commande</td></tr>`;
 }
@@ -5996,6 +5998,7 @@ function editCommande(id){
   document.getElementById("cmd-notes").value=c.notes||"";
   document.getElementById("btn-delete-cmd").style.display="block";
   document.getElementById("btn-dup-cmd").style.display="inline-block";
+  document.getElementById("btn-ret-cmd").style.display="inline-block";
   const btnFact = document.getElementById("btn-facture-cmd");
   if(btnFact) btnFact.style.display="inline-block";
   // Afficher suivi production seulement si commande en production
@@ -6068,7 +6071,7 @@ function onClientSelect(){
 
 function saveCommande(){
   const editId=document.getElementById("cmd-edit-id").value;
-  const total = _cmdLignes.reduce((s,l)=>s+(l.pu||0)*(l.qty||1),0);
+  const total = Math.max(0, _cmdLignes.reduce((s,l)=>s+(l.pu||0)*(l.qty||1),0) - (editId ? ((DB.commandes.find(c=>c.id===editId)||{}).reductionRetour||0) : 0));
   const artStr = _cmdLignes.filter(l=>l.article).map(l=>`${_rlEsc(l.article)} x${l.qty}`).join(", ");
   const statut = document.getElementById("cmd-statut").value;
   // Acompte saisi par l'utilisateur — JAMAIS écrasé automatiquement
@@ -6192,7 +6195,8 @@ function saveCommande(){
     // Préserver les données existantes non gérées par ce formulaire
     budgetPaiements: ancienneCmd?.budgetPaiements ? [...ancienneCmd.budgetPaiements] : [],
     historiqueStatuts: ancienneCmd?.historiqueStatuts ? [...ancienneCmd.historiqueStatuts] : [],
-    production: ancienneCmd?.production ? {...ancienneCmd.production} : {}
+    production: ancienneCmd?.production ? {...ancienneCmd.production} : {},
+    retours: ancienneCmd?.retours, refaites: ancienneCmd?.refaites, retourClos: ancienneCmd?.retourClos, recupRetour: ancienneCmd?.recupRetour, reductionRetour: ancienneCmd?.reductionRetour, refaiteDe: ancienneCmd?.refaiteDe
   };
   if(editId){ const idx=DB.commandes.findIndex(c=>c.id===editId); if(idx>=0) DB.commandes[idx]=data; }
   else DB.commandes.push(data);
@@ -11340,6 +11344,7 @@ document.querySelector("[onclick=\"openModal('modal-commande')\"]").addEventList
   document.getElementById("cmd-edit-id").value="";
   document.getElementById("btn-delete-cmd").style.display="none";
   document.getElementById("btn-dup-cmd").style.display="none";
+  document.getElementById("btn-ret-cmd").style.display="none";
   const btnFactNew = document.getElementById("btn-facture-cmd"); if(btnFactNew) btnFactNew.style.display="none";
   const prodWrapNew = document.getElementById("cmd-prod-suivi-wrap"); if(prodWrapNew) prodWrapNew.style.display="none";
   const cBarNew = document.getElementById("cmd-color-bar");
@@ -11513,5 +11518,6 @@ BK.init();
 <script src="mvg_pointage.js"></script>
 <script src="mvg_trace.js"></script>
 <script src="mvg_tissus.js"></script>
+<script src="mvg_retours.js"></script>
 </body>
 </html>
