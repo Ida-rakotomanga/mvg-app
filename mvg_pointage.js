@@ -73,6 +73,8 @@
     var ch = false;
     emps().forEach(function (e) {
       if (e.heuresHebdo) return; var n = String(e.nom || '').toLowerCase();
+      var hp = 0; (e.postes || []).forEach(function (id) { var p = (DB.postes || []).find(function (x) { return x.id === id; }); if (p && p.heures > hp) hp = p.heures; });
+      if (hp === 40 || hp === 48) { e.heuresHebdo = hp; ch = true; return; }
       var ex = EXC48.some(function (w) { return w.every(function (x) { return n.indexOf(x) >= 0; }); });
       e.heuresHebdo = ex ? 48 : 40; ch = true;
     });
@@ -125,7 +127,7 @@
       '<div class="card" style="padding:0;overflow:hidden">';
     emps().forEach(function (emp) {
       var r = getRec(emp.id, ST.date), c = dayCalc(emp, ST.date, r, C), id = E(emp.id), st = r ? r.statut : (enConge(emp, ST.date) ? 'conge' : '');
-      h += '<div class="ptg-row"><div><b>' + E(emp.nom) + '</b><div class="inv-tag" style="font-size:10px;color:var(--tx3)">' + hebdoOf(emp) + ' h/sem · ' + (jourTravaille(emp, ST.date) ? 'jour travaillé' : 'jour de repos') + '</div></div>' +
+      h += '<div class="ptg-row"><div><b>' + E(emp.nom) + '</b>' + (window.empPostes && empPostes(emp).length ? ' <span style="font-size:10px;color:var(--tx3)">' + E(empPostes(emp).join(', ')) + '</span>' : '') + '<div class="inv-tag" style="font-size:10px;color:var(--tx3)">' + hebdoOf(emp) + ' h/sem · ' + (jourTravaille(emp, ST.date) ? 'jour travaillé' : 'jour de repos') + '</div></div>' +
         '<select class="inp" onchange="ptgSet(\'' + id + '\',\'statut\',this.value)">' + [['', '— non pointé —'], ['present', 'Présent'], ['absent', 'Absent'], ['conge', 'Congé payé'], ['ferie', 'Férié payé']].map(function (o) { return '<option value="' + o[0] + '"' + (st === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
         '<div><input type="time" class="inp" value="' + E(r ? r.in : '') + '" onchange="ptgSet(\'' + id + '\',\'in\',this.value)" ' + (st === 'present' ? '' : 'disabled') + '><div><button class="btn-sm" style="padding:1px 6px;font-size:10px;margin-top:2px" onclick="ptgMaintenant(\'' + id + '\',\'in\')">Arrivée maintenant</button></div></div>' +
         '<div><input type="time" class="inp" value="' + E(r ? r.out : '') + '" onchange="ptgSet(\'' + id + '\',\'out\',this.value)" ' + (st === 'present' ? '' : 'disabled') + '><div><button class="btn-sm" style="padding:1px 6px;font-size:10px;margin-top:2px" onclick="ptgMaintenant(\'' + id + '\',\'out\')">Départ maintenant</button></div></div>' +

@@ -53,6 +53,7 @@
   function T() {
     var t = DB.tournees || (DB.tournees = {});
     t.coursier = t.coursier || { nom: '', tel: '' };
+    if (!t.coursier.nom && window.empParPoste) { var ec = empParPoste('coursier')[0]; if (ec) t.coursier = { nom: ec.nom, tel: ec.telephone || '' }; }
     t.atelier = t.atelier || 'Analakely'; t.depart = t.depart || '08:30';
     t.zones = t.zones || []; t.liste = t.liste || []; t.plans = t.plans || {}; t.clients = t.clients || {}; t.tarifs = t.tarifs || {};
     t.gares = t.gares || { sud: 'Anosibe', nord: 'Ambodivona', est: 'Ampasampito' }; t.poste = t.poste || 'Antaninarenina'; t.fraisRegions = t.fraisRegions || {}; t.ordre = t.ordre || 'rapide';
@@ -341,7 +342,7 @@
     }).join('');
   }
   function vueRegl() {
-    var t = T(), emps = (DB.employes || []).map(function (e) { return '<option value="' + E(e.nom) + '">'; }).join('');
+    var t = T(), emps = (DB.employes || []).slice().sort(function (a, b) { var ca = (a.postes || []).indexOf('coursier') >= 0 ? 0 : 1, cb = (b.postes || []).indexOf('coursier') >= 0 ? 0 : 1; return ca - cb; }).map(function (e) { return '<option value="' + E(e.nom) + '">'; }).join('');
     var opts = Object.keys(QUARTIERS).sort().map(function (q) { return '<option' + (q === t.atelier ? ' selected' : '') + '>' + E(q) + '</option>'; }).join('');
     return '<div style="' + CSS + '"><b>👤 Coursier</b><div class="form-grid" style="margin-top:6px"><div class="fg"><label class="lbl">Nom</label><input class="inp" id="trn-cnom" list="trn-emps" value="' + E(t.coursier.nom) + '" placeholder="Employé ou autre"><datalist id="trn-emps">' + emps + '</datalist></div>' +
       '<div class="fg"><label class="lbl">Téléphone (WhatsApp)</label><input class="inp" id="trn-ctel" value="' + E(t.coursier.tel) + '" placeholder="034 …"></div>' +

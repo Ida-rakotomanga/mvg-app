@@ -5719,7 +5719,7 @@ function renderProdEtapes(){
         const _det=e.det?`<div style="font-size:10px;color:var(--tx3);margin:0 0 5px 28px;line-height:1.45">${_rlEsc(e.det)}${e.dureeMin?` <b>· ⏱ ${e.continu?Math.round(e.dureeMin/60)+" h d'attente":(e.dureeMin<60?e.dureeMin+" min":Math.floor(e.dureeMin/60)+" h "+String(Math.round(e.dureeMin%60)).padStart(2,"0"))}</b>`:""}</div>`:"";
         const ic=e.statut==="done"?"✓":e.statut==="en_cours"?"▶":"○";
         const icColor=e.statut==="done"?"var(--gr3)":e.statut==="en_cours"?"var(--am2)":"var(--tx3)";
-        const empSel=emps.map(emp=>`<option value="${emp.id}" ${e.assigneEmpId===emp.id?"selected":""}>${_rlEsc(emp.nom)}</option>`).join("");
+        const empSel=typeof empOptions==='function'?empOptions(e.assigneEmpId,(e.nom||"")+" "+(e.groupe||"")):emps.map(emp=>`<option value="${emp.id}" ${e.assigneEmpId===emp.id?"selected":""}>${_rlEsc(emp.nom)}</option>`).join("");
         return _gh+`<div style="padding:8px 0;border-bottom:0.5px solid var(--br)">
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px">
             <span onclick="_cycleProdStatut(${i})" style="cursor:pointer;font-size:16px;color:${icColor};flex-shrink:0;width:20px;text-align:center" title="Clic → changer statut">${ic}</span>
@@ -6624,7 +6624,7 @@ function renderConges(){
         const s=getSoldeConge(emp);
         const cls=s.solde<0?"var(--rd2)":s.solde<5?"var(--am2)":"var(--gr3)";
         return `<tr>
-          <td style="font-weight:500;color:var(--tx)">${_rlEsc(emp.nom)}</td>
+          <td style="font-weight:500;color:var(--tx)">${_rlEsc(emp.nom)}<div style="font-size:9.5px;color:var(--tx3)">${typeof empPostes==='function'?_rlEsc(empPostes(emp).join(", ")):""}</div></td>
           <td style="font-family:var(--mono);font-size:11px;color:var(--tx3)">${emp.dateEntree||"—"}</td>
           <td style="font-family:var(--mono);text-align:right;color:var(--gr3)">${s.acquis} j</td>
           <td style="font-family:var(--mono);text-align:right;color:var(--am2)">− ${s.consomme} j</td>
@@ -6664,7 +6664,7 @@ function renderConges(){
   if(filtreEl){
     const prevVal=_congesFilterEmp;
     filtreEl.innerHTML=`<option value="">Tous les employés</option>`+
-      (DB.employes||[]).map(e=>`<option value="${e.id}">${_rlEsc(e.nom)}</option>`).join("");
+      (DB.employes||[]).map(e=>`<option value="${e.id}">${_rlEsc(e.nom)}${typeof empPosteTxt==='function'?_rlEsc(empPosteTxt(e)):''}</option>`).join("");
     // Si l'employé filtré n'existe plus, on revient à "Tous"
     if(prevVal && !(DB.employes||[]).some(e=>e.id===prevVal)) _congesFilterEmp="";
     filtreEl.value=_congesFilterEmp;
@@ -6818,7 +6818,7 @@ function calcCongeJours(){
 function openModalConge(congeId, empId){
   const selEl=document.getElementById("conge-employe");
   if(selEl){
-    selEl.innerHTML=(DB.employes||[]).map(e=>`<option value="${e.id}">${_rlEsc(e.nom)}</option>`).join("");
+    selEl.innerHTML=(DB.employes||[]).map(e=>`<option value="${e.id}">${_rlEsc(e.nom)}${typeof empPosteTxt==='function'?_rlEsc(empPosteTxt(e)):''}</option>`).join("");
     if(empId) selEl.value=empId;
   }
   document.getElementById("conge-edit-id").value=congeId||"";
@@ -6952,7 +6952,7 @@ function renderSalaires(){
     return `<div class="card" style="padding:12px 14px">
       <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:8px">
         <div>
-          <div style="font-weight:600;color:var(--tx)">${_rlEsc(emp.nom)}
+          <div style="font-weight:600;color:var(--tx)">${_rlEsc(emp.nom)}${typeof empPostes==='function'&&empPostes(emp).length?`<span style="font-size:10px;color:var(--tx3);font-weight:400"> · ${_rlEsc(empPostes(emp).join(", "))}</span>`:""}
             <span style="font-family:var(--mono);font-size:9px;color:var(--tx3);margin-left:6px">${emp.typeVersement==="hebdo"?"Hebdomadaire":"Mensuel"}</span>
           </div>
           <div style="font-family:var(--mono);font-size:10px;color:var(--tx3)">Base : ${fmt(s.base)}</div>
@@ -11538,5 +11538,6 @@ BK.init();
 <script src="mvg_plan.js"></script>
 <script src="mvg_imprevus.js"></script>
 <script src="mvg_tournees.js"></script>
+<script src="mvg_postes.js"></script>
 </body>
 </html>
