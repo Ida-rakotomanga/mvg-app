@@ -1279,23 +1279,24 @@ window.renderAccueilKpis = function(){
   const capital=DB.capital||0;
   const rel=buildReleve(null);
   const solde=rel.length?rel[rel.length-1].solde:_caisse;
-  const caisseF=_accueilPeriode ? cmdsF.reduce((s,c)=>s+(c.acompte||0),0)-(DB.charges||[]).filter(c=>_filtreAccueilMatch(c.date||"")).reduce((s,c)=>s+(c.montant||0),0) : solde;
-  const alerte=caisseF<0?"rouge":(capital>0&&caisseF<capital*0.1?"orange":"vert");
+  // La carte Caisse montre toujours le solde réel ; avec un filtre, une carte à part donne les mouvements de la période
+  const flux=_accueilPeriode ? rel.filter(m=>m.typeTx!=="enveloppe" && m.typeTx!=="capital" && _filtreAccueilMatch(m.date||"")).reduce((s,m)=>s+m.credit-m.debit,0) : 0;
+  const alerte=solde<0?"rouge":(capital>0&&solde<capital*0.1?"orange":"vert");
   const reste=(DB.commandes||[]).filter(c=>c.statut!=="cancelled").reduce((s,c)=>s+Math.max(0,(c.montant||0)-(c.acompte||0)),0);
   const caLivre=cmdsF.filter(c=>c.statut==="delivered"||c.statut==="soldee").reduce((s,c)=>s+(c.montant||0),0);
   const charges=(DB.charges||[]).filter(c=>_filtreAccueilMatch(c.date||"")).reduce((s,c)=>s+(c.montant||0),0);
-  const mkey=_accueilPeriode&&_accueilPeriode.startsWith("moisannee:")?_accueilPeriode.slice(10):_accueilPeriode&&_accueilPeriode.startsWith("mois:")?new Date().getFullYear()+"-"+_accueilPeriode.slice(5):_accueilPeriode&&_accueilPeriode.startsWith("annee:")?null:monthKey();
-  const mn=getMargeNette(_accueilPeriode?null:mkey);
+  const mn=getMargeNette(_accueilPeriode?_filtreAccueilMatch:null);
   const mnCls=mn.margeNette>0?"gr":mn.margeNette===0?"cy":"rd";
   const vd=(DB.ventesDirectes||[]).filter(v=>_filtreAccueilMatch(v.date||""));
   const el=$("kpi-overview");
   if(el) el.innerHTML=
     kpiCard("gr","Commandes",cmdsF.length,_accueilPeriode?"période sélectionnée":"non annulées","commandes")+
-    kpiCard({rouge:"rd",orange:"am",vert:"gr"}[alerte],"💰 Caisse nette",fmt(Math.max(0,caisseF)),alerte==="rouge"?"⚠ DÉFICIT":alerte==="orange"?"⚠ Seuil bas":"solde réel du relevé","caisse")+
-    (_prel>0?kpiCard("rd","💸 Caisse disponible",fmt(Math.max(0,solde)),"après "+fmt(_prel)+" de prélèvements","caisse"):"")+
-    kpiCard("rd","À encaisser",fmt(reste),"commandes actives","commandes")+
+    kpiCard({rouge:"rd",orange:"am",vert:"gr"}[alerte],"💰 Caisse nette",fmt(solde),alerte==="rouge"?"⚠ DÉFICIT":alerte==="orange"?"⚠ Seuil bas":"solde réel du relevé","caisse")+
+    (_prel>0?kpiCard("rd","💸 Caisse disponible",fmt(solde),"après "+fmt(_prel)+" de prélèvements","caisse"):"")+
+    (_accueilPeriode?kpiCard(flux>=0?"gr":"rd","📈 Flux de la période",(flux>=0?"+":"−")+fmt(Math.abs(flux)),"entrées − sorties de caisse","caisse"):"")+
+    kpiCard("rd","À encaisser",fmt(reste),"toutes périodes","commandes")+
     kpiCard("am","CA livré",fmt(caLivre),_accueilPeriode?"période":"livraisons","commandes")+
-    kpiCard(mnCls,"🎯 Marge nette",fmt(mn.margeNette),mn.nbSoldees+" cmd · "+mn.nbVentes+" ventes","benefices")+
+    kpiCard(mnCls,"🎯 Marge nette",fmt(mn.margeNette),mn.nbSoldees+" cmd · "+mn.nbVentes+" ventes · "+(_accueilPeriode?"période":"tout"),"benefices")+
     (capital>0?kpiCard("cy","Capital "+BN(),fmt(capital),"base de l'atelier","params"):"")+
     kpiCard("vi","Charges",fmt(charges),_accueilPeriode?"période":"toutes","charges")+
     kpiCard("gd","Ventes directes",fmt(vd.reduce((s,v)=>s+(v.total||0),0)),vd.length+" vente(s)","ventes");

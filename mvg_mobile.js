@@ -455,7 +455,7 @@
       return caches.open(v[0] || 'mvg-v1');
     });
   }
-  var OFF_FILES = ['index.html', 'mvg_mobile.js', 'mvg_options.js', 'mvg_secure.js', 'mvg_inventaire.js', 'mvg_menu.js', 'mvg_pointage.js', 'mvg_trace.js', 'mvg_tissus.js', 'mvg_retours.js', 'mvg_budcmd.js', 'mvg_plan.js', 'mvg_imprevus.js', 'mvg_tournees.js', 'mvg_postes.js', 'leaflet.js', 'leaflet.css', 'fonts.css', 'chart.umd.js', 'xlsx.full.min.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon-32.png'];
+  var OFF_FILES = ['index.html', 'mvg_mobile.js', 'mvg_options.js', 'mvg_secure.js', 'mvg_inventaire.js', 'mvg_menu.js', 'mvg_pointage.js', 'mvg_trace.js', 'mvg_tissus.js', 'mvg_retours.js', 'mvg_budcmd.js', 'mvg_plan.js', 'mvg_imprevus.js', 'mvg_tournees.js', 'mvg_postes.js', 'mvg_porteurs.js', 'leaflet.js', 'leaflet.css', 'fonts.css', 'chart.umd.js', 'xlsx.full.min.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon-32.png'];
   function offlineCheck() {
     if (!('serviceWorker' in navigator) || !window.caches) return Promise.resolve({ ok: false, unsupported: true, missing: [] });
     return navigator.serviceWorker.getRegistration().then(function (reg) {

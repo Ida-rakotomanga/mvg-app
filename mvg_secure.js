@@ -164,7 +164,25 @@
   function isIdList(a) { return Array.isArray(a) && a.length > 0 && a.every(function (x) { return isObj(x) && x.id != null; }); }
   function clone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
 
+  // Les listes sans identifiant (achats, statuts…) en reçoivent un, identique sur chaque appareil, pour s'additionner au lieu de s'écraser
+  function numeroter(liste, prefixe, cles) {
+    var vu = {};
+    (liste || []).forEach(function (x) {
+      if (!x || x.id != null) return;
+      var k = prefixe + '|' + cles.map(function (c) { return x[c] || ''; }).join('|');
+      vu[k] = (vu[k] || 0) + 1; x.id = k + '|' + vu[k];
+    });
+  }
+  function avecIds(d) {
+    if (!d) return d;
+    var o = clone(d);
+    (o.commandes || []).forEach(function (c) { numeroter(c.budgetPaiements, 'bp', ['article', 'date', 'heure']); numeroter(c.historiqueStatuts, 'hs', ['statut', 'date', 'heure']); });
+    numeroter(o.soldesDepart, 'sd', ['mois']); numeroter(o.reconciliations, 'rc', ['mois']);
+    return o;
+  }
+
   function mergeDB(base, local, remote) {
+    base = avecIds(base); local = avecIds(local); remote = avecIds(remote);
     var st = { conflits: 0, renum: [], ajoutsDistants: 0, suppressions: 0 };
     var win = ((local && local._mod) || 0) >= ((remote && remote._mod) || 0) ? 'l' : 'r';
     var ctxIds = {};
