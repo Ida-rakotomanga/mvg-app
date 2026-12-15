@@ -85,8 +85,15 @@
     T(db).pieces.push(p); return { piece: p };
   }
   function nouveauPret(db, d, meta) {
-    var s = { id: meta.uid('pr'), type: d.type, date: meta.date, heure: meta.heure, personne: d.personne, remisPar: d.remisPar || '', cmdId: d.cmdId || '', retourPrevu: d.retourPrevu || meta.date, qty: r2(d.qty), statut: 'ouvert', retours: [] };
+    var s = { id: meta.uid('pr'), type: d.type, date: meta.date, heure: meta.heure, personne: d.personne, remisPar: d.remisPar || '', cmdId: d.cmdId || '', retourPrevu: d.retourPrevu || meta.date, qty: r2(d.qty), note: d.note || '', statut: 'ouvert', retours: [] };
     T(db); db.prets.push(s); return s;
+  }
+  // Une sortie attend-elle un retour ? (par défaut : tissu et matériel oui, fournitures non)
+  function aRendre(s) { return s.type === 'tissu' || (s.aRendre != null ? !!s.aRendre : s.type === 'materiel'); }
+  function recalculer(s) {
+    if (s.statut === 'annule') return;
+    if (s.type === 'tissu') s.statut = s.retours.length ? 'clos' : 'ouvert';
+    else s.statut = !aRendre(s) || dejaRendu(s) >= s.qty - EPS ? 'clos' : 'ouvert';
   }
   function sortirTissu(db, d, meta) {
     var q = r2(d.qty);
@@ -109,41 +116,89 @@
     if (!(q > 0)) return { err: 'Indiquez la quantité' };
     var s = nouveauPret(db, Object.assign({}, d, { type: it.type === 'm' ? 'materiel' : 'fourniture', qty: q }), meta);
     s.itemId = it.id; s.nom = it.nom; s.unite = it.unite || '';
-    if (s.type === 'fourniture') {   // consommable : sort du stock, retour facultatif
-      s.deduit = Math.min(q, it.qty || 0); it.qty = r2((it.qty || 0) - s.deduit); s.statut = 'clos';
-    }
+    s.aRendre = d.aRendre != null ? !!d.aRendre : it.type === 'm';
+    if (s.type === 'fourniture') { s.deduit = Math.min(q, it.qty || 0); it.qty = r2((it.qty || 0) - s.deduit); }   // sort du stock
+    recalculer(s);
     return { sortie: s };
   }
-  function dejaRendu(s) { return r2(s.retours.reduce(function (t, r) { return t + (r.qty || 0) + (r.abime || 0) + (r.perdu || 0); }, 0)); }
+  function dejaRendu(s) { return r2(s.retours.reduce(function (t, r) { return t + (r.qty || 0) + (r.abime || 0) + (r.perdu || 0) + (r.utilise || 0); }, 0)); }
+  function trouver(db, id) { T(db); return db.prets.find(function (x) { return x.id === id; }); }
   function retourner(db, id, d, meta) {
-    T(db);
-    var s = db.prets.find(function (x) { return x.id === id; });
+    var s = trouver(db, id);
     if (!s || s.statut === 'annule') return { err: 'Sortie introuvable' };
-    var ret = { date: meta.date, heure: meta.heure, par: d.par || s.personne, recuPar: d.recuPar || '', qty: r2(d.qty), abime: r2(d.abime), perdu: r2(d.perdu), irregulier: !!d.irregulier, note: d.note || '' };
+    var ret = { date: meta.date, heure: meta.heure, par: d.par || s.personne, recuPar: d.recuPar || '', qty: r2(d.qty), abime: r2(d.abime), perdu: r2(d.perdu), utilise: 0, irregulier: !!d.irregulier, note: d.note || '' };
     if (ret.qty < 0 || ret.abime < 0 || ret.perdu < 0) return { err: 'Quantité négative impossible' };
-    var total = r2(ret.qty + ret.abime + ret.perdu), reste = r2(s.qty - dejaRendu(s));
+    var reste = r2(s.qty - dejaRendu(s));
+    if (s.type === 'fourniture' && d.cloturer) ret.utilise = Math.max(0, r2(reste - ret.qty));
+    var total = r2(ret.qty + ret.abime + ret.perdu + ret.utilise);
     if (total > reste + EPS) return { err: 'Il ne reste que ' + reste + ' à rendre' };
     if (s.type === 'tissu') {
       if (s.statut !== 'ouvert') return { err: 'Cette sortie est déjà clôturée' };
       if (ret.qty > 0) { var a = ajouterPiece(db, { refId: s.refId, longueur: ret.qty, irregulier: ret.irregulier, source: 'retour', par: ret.par, recuPar: ret.recuPar, sortieId: s.id }, meta); ret.pieceId = a.piece.id; }
-      s.statut = 'clos';
     } else {
       if (!(total > 0)) return { err: 'Indiquez la quantité rendue' };
       var it = itemInv(db, s.itemId);
-      if (it && s.type === 'materiel') { if (ret.abime > 0) it.etat = 'À réparer'; if (ret.perdu > 0) it.qty = r2(Math.max(0, (it.qty || 0) - ret.perdu)); }
+      if (it && s.type === 'materiel') {
+        if (ret.abime > 0) { ret.etatAvant = it.etat || 'Bon'; it.etat = 'À réparer'; }
+        if (ret.perdu > 0) { ret.perduDeduit = Math.min(ret.perdu, it.qty || 0); it.qty = r2((it.qty || 0) - ret.perduDeduit); }
+      }
       if (it && s.type === 'fourniture') it.qty = r2((it.qty || 0) + ret.qty);
-      if (s.type === 'materiel' && total >= reste - EPS) s.statut = 'clos';
     }
-    s.retours.push(ret); return { sortie: s };
+    s.retours.push(ret); recalculer(s); return { sortie: s };
   }
-  function annulerSortie(db, id) {
-    T(db);
-    var s = db.prets.find(function (x) { return x.id === id; });
-    if (!s || s.statut === 'annule') return { err: 'Déjà annulée' };
-    if (s.retours.length) return { err: 'Un retour est déjà noté : impossible d\'annuler' };
-    if (s.type === 'tissu' && s.pieceId) { var p = T(db).pieces.find(function (x) { return x.id === s.pieceId; }); if (p) p.longueur = r2(p.longueur + s.qty); }
-    if (s.type === 'fourniture') { var it = itemInv(db, s.itemId); if (it) it.qty = r2((it.qty || 0) + (s.deduit || 0)); }
-    s.statut = 'annule'; return { sortie: s };
+  // Un reste de tissu rendu peut avoir resservi : dans ce cas on ne peut plus défaire son retour
+  function resteUtilise(db, ret) {
+    if (!ret.pieceId) return false;
+    var p = T(db).pieces.find(function (x) { return x.id === ret.pieceId; });
+    return !p || Math.abs(p.longueur - ret.qty) > EPS;
+  }
+  var MSG_RESTE = 'Le reste rendu a déjà resservi (ou été corrigé) : supprimez d\'abord la sortie qui l\'a utilisé';
+  function annulerRetour(db, id, i) {
+    var s = trouver(db, id); if (!s || !s.retours[i]) return { err: 'Retour introuvable' };
+    var ret = s.retours[i];
+    if (resteUtilise(db, ret)) return { err: MSG_RESTE };
+    if (ret.pieceId) T(db).pieces = T(db).pieces.filter(function (p) { return p.id !== ret.pieceId; });
+    var it = itemInv(db, s.itemId);
+    if (it && s.type === 'materiel') {
+      if (ret.perdu > 0) it.qty = r2((it.qty || 0) + (ret.perduDeduit != null ? ret.perduDeduit : ret.perdu));
+      if (ret.abime > 0 && it.etat === 'À réparer') it.etat = ret.etatAvant || 'Bon';
+    }
+    if (it && s.type === 'fourniture') it.qty = r2(Math.max(0, (it.qty || 0) - (ret.qty || 0)));
+    s.retours.splice(i, 1); recalculer(s); return { sortie: s };
+  }
+  // Supprime la sortie et remet le stock comme si elle n'avait jamais existé
+  function supprimerSortie(db, id) {
+    var s = trouver(db, id); if (!s) return { err: 'Sortie introuvable' };
+    if (s.statut !== 'annule') {   // (une ancienne sortie « annulée » a déjà rendu son stock)
+      if (s.retours.some(function (r) { return resteUtilise(db, r); })) return { err: MSG_RESTE };
+      while (s.retours.length) annulerRetour(db, id, s.retours.length - 1);
+      if (s.type === 'tissu' && s.pieceId) { var p = T(db).pieces.find(function (x) { return x.id === s.pieceId; }); if (p) p.longueur = r2(p.longueur + s.qty); }
+      if (s.type === 'fourniture') { var it = itemInv(db, s.itemId); if (it) it.qty = r2((it.qty || 0) + (s.deduit || 0)); }
+    }
+    db.prets = db.prets.filter(function (x) { return x.id !== id; });
+    return { sortie: s };
+  }
+  function modifierSortie(db, id, d) {
+    var s = trouver(db, id); if (!s || s.statut === 'annule') return { err: 'Sortie introuvable' };
+    var q = r2(d.qty), delta = r2(q - s.qty);
+    if (!d.personne) return { err: 'Indiquez la personne' };
+    if (!(q > 0)) return { err: 'Indiquez la quantité' };
+    var rendu = s.type === 'tissu' ? (s.retours[0] ? s.retours[0].qty : 0) : dejaRendu(s);
+    if (q < rendu - EPS) return { err: 'Déjà ' + rendu + ' rendu : annulez d\'abord le retour' };
+    if (delta && s.type === 'tissu' && s.pieceId) {
+      var p = T(db).pieces.find(function (x) { return x.id === s.pieceId; });
+      if (p) { if (delta > p.longueur + EPS) return { err: 'Il ne reste que ' + p.longueur + ' m sur ce morceau' }; p.longueur = r2(p.longueur - delta); }
+    }
+    if (delta && s.type === 'fourniture') {
+      var it = itemInv(db, s.itemId);
+      if (it) {
+        var x = delta > 0 ? Math.min(delta, it.qty || 0) : -Math.min(-delta, s.deduit || 0);
+        it.qty = r2((it.qty || 0) - x); s.deduit = r2((s.deduit || 0) + x);
+      }
+    }
+    Object.assign(s, { qty: q, personne: d.personne, remisPar: d.remisPar || '', cmdId: d.cmdId || '', date: d.date || s.date, retourPrevu: d.retourPrevu || s.retourPrevu, note: d.note || '' });
+    if (s.type !== 'tissu' && d.aRendre != null) s.aRendre = !!d.aRendre;
+    recalculer(s); return { sortie: s };
   }
   function enRetard(s, date, heure) { return s.statut === 'ouvert' && (s.retourPrevu < date || (s.retourPrevu === date && heure >= '17:00')); }
   // TIS-CORE>>
@@ -166,7 +221,7 @@
   }
   function moi() { try { return localStorage.getItem('mvg_trace_moi') || ''; } catch (e) { return ''; } }
   function setMoi(v) { try { if (v) localStorage.setItem('mvg_trace_moi', v); } catch (e) { } }
-  var ST = { vue: 'encours', vueT: 'stock', choix: {}, qui: '' };
+  var ST = { vue: 'encours', vueT: 'stock', choix: {}, qui: '', cherche: '' };
 
   /* ── Fenêtres ── */
   function fermer() { var o = $('modal-tis'); if (o) o.remove(); }
@@ -183,7 +238,26 @@
   var nb = function (id) { return parseFloat(v(id).replace(/\s/g, '').replace(',', '.')) || 0; };
   function optRefs(sel) { return '<option value="">— Choisir le tissu —</option>' + T(DB).refs.map(function (r) { return '<option value="' + E(r.id) + '"' + (r.id === sel ? ' selected' : '') + '>' + E(nomRef(DB, r.id)) + '</option>'; }).join(''); }
   function optCmd() { return '<option value="">— aucune —</option>' + (DB.commandes || []).filter(function (c) { return ['delivered', 'soldee', 'cancelled'].indexOf(c.statut) < 0; }).map(function (c) { return '<option value="' + E(c.id) + '">#' + E(c.id) + ' · ' + E(c.client || '') + '</option>'; }).join(''); }
-  function fin(res, msg) { if (res.err) return ok('⚠ ' + res.err); fermer(); persister(); ok(msg); }
+  // Toute action peut être annulée pendant 20 secondes (sorties, restes de tissu et stock de l'inventaire)
+  var photo = function () { return JSON.stringify([DB.prets, T(DB).pieces, (DB.invAtelier || {}).items || null]); }, minuterie = null;
+  function agir(msg, action) {
+    T(DB); var avant = photo(), res = action();
+    if (res && res.err) { ok('⚠ ' + res.err); return false; }
+    fermer(); persister(); barreAnnuler(msg, avant, photo()); return true;
+  }
+  function barreAnnuler(msg, avant, apres) {
+    var d = $('tis-undo'); if (d) d.remove(); clearTimeout(minuterie);
+    d = document.createElement('div'); d.id = 'tis-undo';
+    d.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:24px;z-index:10000;background:var(--s2,#1b1d21);color:var(--tx,#eee);border:1px solid var(--gd,#c9a24a);border-radius:12px;padding:10px 14px;font-size:13px;display:flex;gap:12px;align-items:center;box-shadow:0 10px 40px rgba(0,0,0,.6);width:max-content;max-width:92vw';
+    d.innerHTML = '<span>' + E(msg) + ' ✓</span><button class="btn-sm gold">↩ Annuler</button>';
+    d.querySelector('button').onclick = function () {
+      d.remove();
+      if (photo() !== apres) return ok('⚠ D\'autres changements ont été faits depuis : corrigez avec Modifier ou Supprimer');
+      var a = JSON.parse(avant); DB.prets = a[0]; T(DB).pieces = a[1]; if (a[2]) DB.invAtelier.items = a[2];
+      persister(); ok('↩ Annulé ✓');
+    };
+    document.body.appendChild(d); minuterie = setTimeout(function () { d.remove(); }, 20000);
+  }
   function persister() { if (typeof save === 'function') save(); rendreTout(); majPoint(); }
   function rendreTout() { renderSorties(); renderTissus(); }
 
@@ -199,7 +273,7 @@
   window.tisAjouter = function () {
     if (!T(DB).refs.length) return window.tisRef(function () { window.tisAjouter(); });
     fenetre('➕ Ajouter du tissu au stock', '<div class="form-grid">' + champ('Tissu *', '<select class="inp" id="tis-refid">' + optRefs() + '</select>', true) + champ('Longueur (m) *', inpNb('tis-long')) + champ('Provenance', '<select class="inp" id="tis-src"><option value="achat">Achat</option><option value="chute">Chute / reste</option></select>') + champ('Saisi par', inpNom('tis-par', moi())) + champ('Forme', '<label style="font-size:12px"><input type="checkbox" id="tis-irr"> morceau irrégulier</label>') + '</div>', 'Ajouter', function () {
-      setMoi(v('tis-par')); fin(ajouterPiece(DB, { refId: v('tis-refid'), longueur: nb('tis-long'), source: v('tis-src'), par: v('tis-par'), irregulier: $('tis-irr').checked }, meta()), 'Tissu ajouté au stock ✓');
+      setMoi(v('tis-par')); agir('Tissu ajouté au stock', function () { return ajouterPiece(DB, { refId: v('tis-refid'), longueur: nb('tis-long'), source: v('tis-src'), par: v('tis-par'), irregulier: $('tis-irr').checked }, meta()); });
     });
   };
   window.tisSortie = function (pieceId) {
@@ -210,7 +284,7 @@
       champ('Mètres pris *', inpNb('tis-qte')) + champ('Retour du reste prévu le', '<input class="inp" type="date" id="tis-retour" value="' + m.date + '">') +
       champ('Qui prend ? *', inpNom('tis-pers')) + champ('Remis par', inpNom('tis-remis', moi())) + champ('Pour une commande ?', '<select class="inp" id="tis-cmd">' + optCmd() + '</select>', true) + '</div>', 'Enregistrer la sortie', function () {
         setMoi(v('tis-remis'));
-        fin(sortirTissu(DB, { pieceId: v('tis-piece'), refId: v('tis-refid'), qty: nb('tis-qte'), personne: v('tis-pers'), remisPar: v('tis-remis'), cmdId: v('tis-cmd'), retourPrevu: v('tis-retour') }, meta()), 'Sortie enregistrée — noter le reste au retour');
+        agir('Sortie enregistrée — noter le reste au retour', function () { return sortirTissu(DB, { pieceId: v('tis-piece'), refId: v('tis-refid'), qty: nb('tis-qte'), personne: v('tis-pers'), remisPar: v('tis-remis'), cmdId: v('tis-cmd'), retourPrevu: v('tis-retour') }, meta()); });
       });
     window.tisPieceChange();
   };
@@ -219,74 +293,167 @@
     $('tis-refbox').style.display = p ? 'none' : '';
     if (p) $('tis-qte').value = p.longueur;
   };
-  window.tisObjet = function () {
+  // Unité : une saisie comme « 1 » n'est pas une unité, on ne l'affiche pas
+  var unite = function (u) { u = String(u || '').trim(); return /^[\d.,\s]*$/.test(u) ? '' : u; };
+  window.tisObjet = function (pre) {
+    pre = pre || {};
     var items = ((DB.invAtelier || {}).items || []).slice().sort(function (a, b) { return String(a.nom).localeCompare(String(b.nom), 'fr'); }), m = meta();
-    var opt = function (type, lib) { return '<optgroup label="' + lib + '">' + items.filter(function (i) { return (i.type === 'm') === (type === 'm'); }).map(function (i) { return '<option value="' + E(i.id) + '">' + E(i.nom) + ' (' + (i.qty || 0) + ' ' + E(i.unite || '') + ')</option>'; }).join('') + '</optgroup>'; };
-    fenetre('✂️ Sortie matériel ou fournitures', '<div class="mvg-note">Le matériel doit être rendu. Les fournitures (fil, aiguilles…) sortent du stock ; leur retour est facultatif.</div><div class="form-grid">' +
-      champ('Article *', '<select class="inp" id="tis-item" onchange="tisItemChange()"><option value="">— Choisir —</option><option value="__nouveau">➕ Nouvel article (pas dans la liste)…</option>' + opt('m', 'Matériel (à rendre)') + opt('f', 'Fournitures') + '</select>', true) +
+    var opt = function (type, lib) { return '<optgroup label="' + lib + '">' + items.filter(function (i) { return (i.type === 'm') === (type === 'm'); }).map(function (i) { return '<option value="' + E(i.id) + '"' + (i.id === pre.itemId ? ' selected' : '') + '>' + E(i.nom) + ' (' + (i.qty || 0) + ' ' + E(unite(i.unite)) + ')</option>'; }).join('') + '</optgroup>'; };
+    var cmd = '<select class="inp" id="tis-cmd">' + optCmd() + '</select>';
+    var lire = function (suite) {
+      setMoi(v('tis-remis'));
+      var d = { itemId: v('tis-item'), qty: nb('tis-qte'), personne: v('tis-pers'), remisPar: v('tis-remis'), cmdId: v('tis-cmd'), retourPrevu: v('tis-retour'), aRendre: $('tis-arendre').checked, note: v('tis-note') };
+      var fait = agir('Sortie enregistrée', function () {
+        if (d.itemId === '__nouveau') {
+          var nom = v('tis-n-nom');
+          if (!nom) return { err: 'Indiquez le nom du nouvel article' };
+          if (!d.personne) return { err: 'Indiquez la personne' };
+          if (!(d.qty > 0)) return { err: 'Indiquez la quantité' };
+          if (items.some(function (i) { return String(i.nom).trim().toLowerCase() === nom.toLowerCase(); })) return { err: '« ' + nom + ' » existe déjà : choisissez-le dans la liste' };
+          if (typeof window.invCreer !== 'function') return { err: 'Inventaire indisponible' };
+          d.itemId = window.invCreer({ nom: nom, type: v('tis-n-type'), unite: unite(v('tis-n-unite')), cat: v('tis-n-cat'), qty: v('tis-n-stock') === '' ? d.qty : Math.max(0, nb('tis-n-stock')) }).id;
+        }
+        return sortirObjet(DB, d, meta());
+      });
+      if (fait && suite) window.tisObjet({ personne: d.personne, remisPar: d.remisPar, cmdId: d.cmdId, retourPrevu: d.retourPrevu });
+    };
+    fenetre('✂️ Sortie matériel ou fournitures', '<div class="form-grid">' +
+      champ('Article *', '<select class="inp" id="tis-item" onchange="tisItemChange()"><option value="">— Choisir —</option><option value="__nouveau">➕ Nouvel article (pas dans la liste)…</option>' + opt('m', 'Matériel') + opt('f', 'Fournitures') + '</select><div class="trc-sub" id="tis-info"></div>', true) +
       '<div class="fg full" id="tis-neuf" style="display:none"><div class="form-grid">' +
       champ('Nom du nouvel article *', '<input class="inp" id="tis-n-nom" placeholder="Ex : Fil à coudre rouge">', true) +
-      champ('Type', '<select class="inp" id="tis-n-type"><option value="f">Fourniture (consommable)</option><option value="m">Matériel (à rendre)</option></select>') +
+      champ('Type', '<select class="inp" id="tis-n-type" onchange="tisTypeNeuf()"><option value="f">Fourniture (consommable)</option><option value="m">Matériel (durable)</option></select>') +
       champ('Unité', '<input class="inp" id="tis-n-unite" placeholder="pièce, bobine, mètre…">') +
       champ('Département', '<select class="inp" id="tis-n-cat">' + (window.invCategories || []).map(function (c) { return '<option value="' + E(c.id) + '"' + (c.id === 'couture' ? ' selected' : '') + '>' + E(c.ico + ' ' + c.nom) + '</option>'; }).join('') + '</select>') +
       champ('Quantité possédée au total', '<input class="inp" id="tis-n-stock" type="number" min="0" step="any" inputmode="decimal" placeholder="vide = la quantité prise">') +
       '</div></div>' +
-      champ('Quantité *', inpNb('tis-qte', 1)) + champ('Retour prévu le', '<input class="inp" type="date" id="tis-retour" value="' + m.date + '">') +
-      champ('Qui prend ? *', inpNom('tis-pers')) + champ('Remis par', inpNom('tis-remis', moi())) + champ('Pour une commande ?', '<select class="inp" id="tis-cmd">' + optCmd() + '</select>', true) + '</div>', 'Enregistrer la sortie', function () {
-        setMoi(v('tis-remis'));
-        var itemId = v('tis-item');
-        if (itemId === '__nouveau') {
-          var nom = v('tis-n-nom'), q = nb('tis-qte');
-          if (!nom) return ok('⚠ Indiquez le nom du nouvel article');
-          if (!v('tis-pers')) return ok('⚠ Indiquez la personne');
-          if (!(q > 0)) return ok('⚠ Indiquez la quantité');
-          if (items.some(function (i) { return String(i.nom).trim().toLowerCase() === nom.toLowerCase(); })) return ok('⚠ « ' + nom + ' » existe déjà : choisissez-le dans la liste');
-          if (typeof window.invCreer !== 'function') return ok('⚠ Inventaire indisponible');
-          itemId = window.invCreer({ nom: nom, type: v('tis-n-type'), unite: v('tis-n-unite'), cat: v('tis-n-cat'), qty: v('tis-n-stock') === '' ? q : Math.max(0, nb('tis-n-stock')) }).id;
-        }
-        fin(sortirObjet(DB, { itemId: itemId, qty: nb('tis-qte'), personne: v('tis-pers'), remisPar: v('tis-remis'), cmdId: v('tis-cmd'), retourPrevu: v('tis-retour') }, meta()), 'Sortie enregistrée ✓');
-      });
+      champ('Quantité *', inpNb('tis-qte', 1)) + champ('Retour', '<label style="font-size:12px;display:block;padding:8px 0"><input type="checkbox" id="tis-arendre" onchange="tisARendre()"> doit être rendu</label>') +
+      '<div class="fg full" id="tis-datebox"><label class="lbl">Retour prévu le</label><input class="inp" type="date" id="tis-retour" value="' + (pre.retourPrevu || m.date) + '"></div>' +
+      champ('Qui prend ? *', inpNom('tis-pers', pre.personne)) + champ('Remis par', inpNom('tis-remis', pre.remisPar || moi())) + champ('Pour une commande ?', cmd, true) + champ('Remarque', '<input class="inp" id="tis-note">', true) + '</div>', 'Enregistrer', function () { lire(false); });
+    if (pre.cmdId) $('tis-cmd').value = pre.cmdId;
+    var plus = document.createElement('button'); plus.className = 'btn-sm'; plus.textContent = 'Enregistrer + autre article'; plus.onclick = function () { lire(true); };
+    $('tis-ok').parentNode.insertBefore(plus, $('tis-ok'));
+    window.tisItemChange();
+    if (pre.qty) $('tis-qte').value = pre.qty;
+    if (pre.aRendre != null) { $('tis-arendre').checked = pre.aRendre; window.tisARendre(); }
   };
-  window.tisItemChange = function () { $('tis-neuf').style.display = v('tis-item') === '__nouveau' ? '' : 'none'; if (v('tis-item') === '__nouveau') $('tis-n-nom').focus(); };
+  window.tisItemChange = function () {
+    var id = v('tis-item'), it = itemInv(DB, id), neuf = id === '__nouveau';
+    $('tis-neuf').style.display = neuf ? '' : 'none';
+    $('tis-arendre').checked = neuf ? v('tis-n-type') === 'm' : !!it && it.type === 'm';
+    $('tis-info').textContent = !it ? '' : 'En stock : ' + (it.qty || 0) + ' ' + unite(it.unite) + (it.type === 'f' ? ' — sera retiré du stock' : '') + ((DB.prets || []).some(function (s) { return s.itemId === it.id && s.statut === 'ouvert'; }) ? ' · ⚠ déjà sorti : ' + DB.prets.filter(function (s) { return s.itemId === it.id && s.statut === 'ouvert'; }).map(function (s) { return s.personne + ' (' + r2(s.qty - dejaRendu(s)) + ')'; }).join(', ') : '');
+    window.tisARendre();
+    if (neuf) $('tis-n-nom').focus();
+  };
+  window.tisTypeNeuf = function () { $('tis-arendre').checked = v('tis-n-type') === 'm'; window.tisARendre(); };
+  window.tisARendre = function () { $('tis-datebox').style.display = $('tis-arendre').checked ? '' : 'none'; };
+
+  /* ── Retour, correction, suppression (tout peut être défait) ── */
+  var par_id = function (id) { return (DB.prets || []).find(function (x) { return x.id === id; }); };
   window.tisRetour = function (id) {
-    var s = (DB.prets || []).find(function (x) { return x.id === id; }); if (!s) return;
-    var reste = r2(s.qty - dejaRendu(s)), qui = champ('Rendu par', inpNom('tis-par', s.personne)) + champ('Reçu par', inpNom('tis-recu', moi()));
-    var corps = s.type === 'tissu' ?
-      '<div class="mvg-note">' + E(s.personne) + ' a pris ' + M(s.qty) + ' de ' + E(s.nom) + '.</div><div class="form-grid">' + champ('Mètres rendus * (0 si tout utilisé)', inpNb('tis-qte'), true) + champ('Forme du reste', '<label style="font-size:12px"><input type="checkbox" id="tis-irr"> morceau irrégulier (étroit, en biais)</label>', true) + qui + '</div>' :
-      '<div class="mvg-note">' + E(s.personne) + ' doit encore ' + reste + ' ' + E(s.nom) + '.</div><div class="form-grid">' + champ(s.type === 'materiel' ? 'Rendu en bon état' : 'Quantité rendue', inpNb('tis-qte', s.type === 'materiel' ? reste : '')) + (s.type === 'materiel' ? champ('Rendu abîmé', inpNb('tis-abime')) + champ('Perdu', inpNb('tis-perdu')) : '') + qui + champ('Remarque', '<input class="inp" id="tis-note">', true) + '</div>';
+    var s = par_id(id); if (!s) return;
+    var reste = r2(s.qty - dejaRendu(s)), qui = champ('Rendu par', inpNom('tis-par', s.personne)) + champ('Reçu par', inpNom('tis-recu', moi())), corps;
+    if (s.type === 'tissu') corps = '<div class="mvg-note">' + E(s.personne) + ' a pris ' + M(s.qty) + ' de ' + E(s.nom) + '.</div><div class="form-grid">' + champ('Mètres rendus * (0 si tout utilisé)', inpNb('tis-qte'), true) + champ('Forme du reste', '<label style="font-size:12px"><input type="checkbox" id="tis-irr"> morceau irrégulier (étroit, en biais)</label>', true) + qui + '</div>';
+    else corps = '<div class="mvg-note">' + E(s.personne) + ' a encore ' + reste + ' ' + E(s.nom) + '.</div><div class="form-grid">' + champ(s.type === 'materiel' ? 'Rendu en bon état' : 'Quantité rendue (remise en stock)', inpNb('tis-qte', reste), s.type !== 'materiel') +
+      (s.type === 'materiel' ? champ('Rendu abîmé', inpNb('tis-abime')) + champ('Perdu', inpNb('tis-perdu')) : aRendre(s) ? champ('Le reste', '<label style="font-size:12px"><input type="checkbox" id="tis-clot" checked> a été utilisé (clôturer)</label>', true) : '') + qui + champ('Remarque', '<input class="inp" id="tis-note">', true) + '</div>';
     fenetre('↩ Retour', corps, 'Valider le retour', function () {
       if (s.type === 'tissu' && v('tis-qte') === '') return ok('⚠ Notez les mètres rendus (0 si rien)');
       setMoi(v('tis-recu'));
-      fin(retourner(DB, id, { qty: nb('tis-qte'), abime: nb('tis-abime'), perdu: nb('tis-perdu'), par: v('tis-par'), recuPar: v('tis-recu'), irregulier: $('tis-irr') ? $('tis-irr').checked : false, note: v('tis-note') }, meta()), '✅ Retour enregistré');
+      agir('Retour enregistré', function () { return retourner(DB, id, { qty: nb('tis-qte'), abime: nb('tis-abime'), perdu: nb('tis-perdu'), cloturer: $('tis-clot') ? $('tis-clot').checked : false, par: v('tis-par'), recuPar: v('tis-recu'), irregulier: $('tis-irr') ? $('tis-irr').checked : false, note: v('tis-note') }, meta()); });
     });
   };
-  window.tisAnnuler = function (id) { if (confirm('Annuler cette sortie ? Le stock est remis comme avant.')) fin(annulerSortie(DB, id), 'Sortie annulée'); };
+  // En un geste : tout est rendu (matériel, fournitures) ou tout a été utilisé (tissu)
+  window.tisTout = function (id) {
+    var s = par_id(id); if (!s) return;
+    agir(s.type === 'tissu' ? 'Noté : tout utilisé' : s.nom + ' : rendu', function () { return retourner(DB, id, { qty: s.type === 'tissu' ? 0 : r2(s.qty - dejaRendu(s)), recuPar: moi() }, meta()); });
+  };
+  window.tisToutPersonne = function (nom) {
+    var L = DB.prets.filter(function (s) { return s.personne === nom && s.statut === 'ouvert' && s.type !== 'tissu'; });
+    if (!L.length || !confirm(nom + ' a tout rendu en bon état ?\n\n• ' + L.map(function (s) { return r2(s.qty - dejaRendu(s)) + ' × ' + s.nom; }).join('\n• '))) return;
+    agir('Retours de ' + nom + ' enregistrés', function () { var res; L.forEach(function (s) { res = retourner(DB, s.id, { qty: r2(s.qty - dejaRendu(s)), recuPar: moi() }, meta()); }); return res; });
+  };
+  window.tisDefaireRetour = function (id, i) {
+    if (!confirm('Annuler ce retour ? La sortie redevient comme avant le retour.')) return;
+    agir('Retour annulé', function () { return annulerRetour(DB, id, i); });
+  };
+  window.tisSupprimer = function (id) {
+    var s = par_id(id); if (!s) return;
+    if (!confirm('Supprimer la sortie « ' + s.nom + ' » (' + s.personne + ') ?' + (s.statut === 'annule' ? '' : '\nLe stock est remis comme avant cette sortie.'))) return;
+    agir('Sortie supprimée', function () { return supprimerSortie(DB, id); });
+  };
+  window.tisARendreOui = function (id, oui) {
+    var s = par_id(id); if (!s) return;
+    agir(oui ? 'Ajouté à « À rendre »' : 'Retiré de « À rendre »', function () { return modifierSortie(DB, id, Object.assign({}, s, { aRendre: oui, retourPrevu: oui && s.retourPrevu < meta().date ? meta().date : s.retourPrevu })); });
+  };
+  window.tisModifier = function (id) {
+    var s = par_id(id); if (!s) return;
+    fenetre('✎ Modifier la sortie', '<div class="mvg-note">' + E(s.nom) + ' — pour changer d\'article, supprimez la sortie puis refaites-la.</div><div class="form-grid">' +
+      champ(s.type === 'tissu' ? 'Mètres pris *' : 'Quantité *', inpNb('tis-qte', s.qty)) + champ('Sorti le', '<input class="inp" type="date" id="tis-date" value="' + E(s.date) + '">') +
+      (s.type === 'tissu' ? '' : champ('Retour', '<label style="font-size:12px"><input type="checkbox" id="tis-arendre"' + (aRendre(s) ? ' checked' : '') + '> doit être rendu</label>', true)) +
+      champ('Retour prévu le', '<input class="inp" type="date" id="tis-retour" value="' + E(s.retourPrevu) + '">', true) +
+      champ('Qui a pris ? *', inpNom('tis-pers', s.personne)) + champ('Remis par', inpNom('tis-remis', s.remisPar)) + champ('Pour une commande ?', '<select class="inp" id="tis-cmd">' + optCmd() + '</select>', true) + champ('Remarque', '<input class="inp" id="tis-note" value="' + E(s.note || '') + '">', true) + '</div>', 'Enregistrer', function () {
+        agir('Sortie modifiée', function () { return modifierSortie(DB, id, { qty: nb('tis-qte'), date: v('tis-date'), retourPrevu: v('tis-retour'), personne: v('tis-pers'), remisPar: v('tis-remis'), cmdId: v('tis-cmd'), note: v('tis-note'), aRendre: $('tis-arendre') ? $('tis-arendre').checked : null }); });
+      });
+    var sel = $('tis-cmd');
+    if (s.cmdId && !Array.prototype.some.call(sel.options, function (o) { return o.value === s.cmdId; })) sel.insertAdjacentHTML('beforeend', '<option value="' + E(s.cmdId) + '">#' + E(s.cmdId) + '</option>');
+    sel.value = s.cmdId || '';
+  };
+  window.tisReporter = function (id) {
+    var s = par_id(id); if (!s) return;
+    var plus = function (n) { var d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); };
+    fenetre('📅 Reporter le retour', '<div class="mvg-note">' + E(s.nom) + ' — ' + E(s.personne) + '</div><div class="trc-bar">' + [['Demain', 1], ['Dans 3 jours', 3], ['Dans 1 semaine', 7]].map(function (x) { return '<button type="button" class="btn-sm" onclick="document.getElementById(\'tis-retour\').value=\'' + plus(x[1]) + '\'">' + x[0] + '</button>'; }).join('') + '</div><div class="form-grid">' + champ('Nouveau retour prévu le', '<input class="inp" type="date" id="tis-retour" value="' + plus(1) + '">', true) + '</div>', 'Enregistrer', function () {
+      agir('Retour reporté', function () { return modifierSortie(DB, id, Object.assign({}, s, { retourPrevu: v('tis-retour') })); });
+    });
+  };
+  window.tisRefaire = function (id) {
+    var s = par_id(id); if (!s) return;
+    if (s.type !== 'tissu') return window.tisObjet({ itemId: s.itemId, qty: s.qty, personne: s.personne, remisPar: s.remisPar, cmdId: s.cmdId, aRendre: aRendre(s) });
+    window.tisSortie(); $('tis-refid').value = s.refId; $('tis-qte').value = s.qty; $('tis-pers').value = s.personne; $('tis-cmd').value = s.cmdId || '';
+  };
 
   /* ── Page Sorties & retours ── */
   function carte(s) {
-    var m = meta(), retard = enRetard(s, m.date, m.heure), tissu = s.type === 'tissu';
-    var q = function (n) { return tissu ? M(n) : r2(n) + (s.unite ? ' ' + E(s.unite) : ''); };
-    var etat = s.statut === 'annule' ? '<span style="color:var(--tx3)">✖ Annulée</span>' : s.statut === 'ouvert' ? '<span style="color:' + (retard ? '#f85149' : '#e3b341') + '">' + (retard ? '⏰ En retard' : '⏳ À rendre') + ' (prévu ' + jour(s.retourPrevu) + ')</span>' : '<span style="color:#56d364">✓ ' + (s.type === 'fourniture' && !s.retours.length ? 'Sorti du stock' : 'Clôturé') + '</span>';
-    var rets = s.retours.map(function (r) { return '<div class="trc-sub">↩ ' + jour(r.date) + ' à ' + E(r.heure) + ' · rendu par ' + E(r.par) + (r.recuPar ? ', reçu par ' + E(r.recuPar) : '') + ' : <b>' + q(r.qty) + '</b>' + (r.abime ? ' · ' + r.abime + ' abîmé(s)' : '') + (r.perdu ? ' · ' + r.perdu + ' perdu(s)' : '') + (tissu ? ' · utilisé : <b>' + M(s.qty - r.qty) + '</b>' : '') + (r.note ? ' · ' + E(r.note) : '') + '</div>'; }).join('');
-    var btn = (s.statut === 'ouvert' || (s.type === 'fourniture' && s.statut === 'clos' && dejaRendu(s) < s.qty)) ? '<button class="btn-sm' + (s.statut === 'ouvert' ? ' gold' : '') + '" onclick="tisRetour(\'' + E(s.id) + '\')">↩ Retour</button>' : '';
-    return '<div class="trc-card"' + (s.statut === 'annule' ? ' style="opacity:.55"' : '') + '><div class="trc-top"><div><b>' + (tissu ? '🧵' : s.type === 'materiel' ? '✂️' : '📦') + ' ' + E(s.nom) + '</b> — ' + E(s.personne) + (s.cmdId ? ' · commande #' + E(s.cmdId) : '') + '</div><div class="trc-mt">' + q(s.qty) + '</div></div><div class="trc-sub">' + jour(s.date) + ' à ' + E(s.heure) + (s.remisPar ? ' · remis par ' + E(s.remisPar) : '') + '</div>' + rets +
-      '<div class="trc-bar" style="margin:6px 0 0">' + etat + '<span style="flex:1"></span>' + btn + (s.statut !== 'annule' && !s.retours.length ? '<button class="btn-sm danger" onclick="tisAnnuler(\'' + E(s.id) + '\')">Annuler</button>' : '') + '</div></div>';
+    var m = meta(), retard = enRetard(s, m.date, m.heure), tissu = s.type === 'tissu', ouvert = s.statut === 'ouvert', annule = s.statut === 'annule';
+    var u = unite(s.unite), q = function (n) { return tissu ? M(n) : r2(n) + (u ? ' ' + E(u) : ''); };
+    var b = function (lib, fn, cls) { return '<button class="btn-sm' + (cls ? ' ' + cls : '') + '" onclick="' + fn + '(\'' + E(s.id) + '\')">' + lib + '</button>'; };
+    var etat = annule ? '<span style="color:var(--tx3)">✖ Annulée</span>'
+      : ouvert ? '<span style="color:' + (retard ? '#f85149' : '#e3b341') + '">' + (retard ? '⏰ En retard' : '⏳ À rendre') + ' (prévu ' + jour(s.retourPrevu) + ')</span>'
+      : '<span style="color:#56d364">✓ ' + (!aRendre(s) ? (s.type === 'fourniture' ? 'Consommé — aucun retour attendu' : 'Confié — aucun retour attendu') : 'Retour fait') + '</span>';
+    var rets = s.retours.map(function (r, i) { return '<div class="trc-sub" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span>↩ ' + jour(r.date) + ' à ' + E(r.heure) + ' · rendu par ' + E(r.par) + (r.recuPar ? ', reçu par ' + E(r.recuPar) : '') + ' : <b>' + q(r.qty) + '</b>' + (r.abime ? ' · ' + r.abime + ' abîmé(s)' : '') + (r.perdu ? ' · ' + r.perdu + ' perdu(s)' : '') + (r.utilise ? ' · ' + q(r.utilise) + ' utilisé(s)' : '') + (tissu ? ' · utilisé : <b>' + M(s.qty - r.qty) + '</b>' : '') + (r.note ? ' · ' + E(r.note) : '') + '</span>' + (annule ? '' : '<button class="btn-sm" style="padding:1px 8px;font-size:10px" onclick="tisDefaireRetour(\'' + E(s.id) + '\',' + i + ')">annuler ce retour</button>') + '</div>'; }).join('');
+    var act = '';
+    if (ouvert) act += b(tissu ? '✓ Tout utilisé' : '✓ Tout rendu', 'tisTout', 'gold') + b(tissu ? '↩ Noter le reste' : '↩ Retour détaillé', 'tisRetour') + b('📅 Reporter', 'tisReporter');
+    else if (!annule && !tissu && dejaRendu(s) < s.qty) act += b('↩ Retour', 'tisRetour') + '<button class="btn-sm" onclick="tisARendreOui(\'' + E(s.id) + '\',true)">⏳ À rendre</button>';
+    if (ouvert && !tissu) act += '<button class="btn-sm" onclick="tisARendreOui(\'' + E(s.id) + '\',false)">Pas à rendre</button>';
+    var gerer = (annule ? '' : b('✎ Modifier', 'tisModifier') + b('🔁 Refaire', 'tisRefaire')) + b('🗑', 'tisSupprimer', 'danger');
+    return '<div class="trc-card"' + (annule ? ' style="opacity:.55"' : retard ? ' style="border-color:#f85149"' : '') + '><div class="trc-top"><div><b>' + (tissu ? '🧵' : s.type === 'materiel' ? '✂️' : '📦') + ' ' + E(s.nom) + '</b> — ' + E(s.personne) + (s.cmdId ? ' · commande #' + E(s.cmdId) : '') + '</div><div class="trc-mt">' + q(s.qty) + '</div></div><div class="trc-sub">' + jour(s.date) + ' à ' + E(s.heure) + (s.remisPar ? ' · remis par ' + E(s.remisPar) : '') + (s.note ? ' · ' + E(s.note) : '') + '</div>' + rets +
+      '<div style="margin:6px 0">' + etat + '</div>' + (act ? '<div class="trc-bar" style="margin:0 0 6px">' + act + '</div>' : '') + '<div class="trc-bar" style="margin:0;justify-content:flex-end">' + gerer + '</div></div>';
   }
   var onglets = function (liste, actif, fn) { return '<div class="trc-bar">' + liste.map(function (t) { return '<button class="btn-sm' + (actif === t[0] ? ' gold' : '') + '" onclick="' + fn + '(\'' + t[0] + '\')">' + t[1] + '</button>'; }).join('') + '</div>'; };
   var vide = function (t) { return '<div class="trc-card" style="text-align:center;color:var(--tx3)">' + t + '</div>'; };
+  var sansAccent = function (s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); };
+  function listeSorties() {
+    var box = $('sor-liste'); if (!box) return;
+    var m = meta(), mot = sansAccent(ST.cherche);
+    var L = DB.prets.slice().reverse().filter(function (s) { return (!ST.qui || s.personne === ST.qui) && (!mot || sansAccent([s.nom, s.personne, s.remisPar, s.note, s.cmdId ? '#' + s.cmdId : ''].join(' ')).indexOf(mot) >= 0); });
+    var ouv = L.filter(function (s) { return s.statut === 'ouvert'; }).sort(function (a, b) { return String(a.retourPrevu).localeCompare(String(b.retourPrevu)); });
+    var h = ST.qui ? '<div class="trc-bar">Personne : <b>' + E(ST.qui) + '</b> <button class="btn-sm" onclick="tisQui(\'\')">Tout voir</button></div>' : '';
+    if (ST.vue === 'encours') h += ouv.map(carte).join('') || vide('✓ Rien à rendre.' + (L.length ? ' Les fournitures consommées sont dans l\'Historique.' : ''));
+    else if (ST.vue === 'retard') h += ouv.filter(function (s) { return enRetard(s, m.date, m.heure); }).map(carte).join('') || vide('✓ Aucun retard.');
+    else if (ST.vue === 'histo') h += L.map(carte).join('') || vide('Aucune sortie.');
+    else {
+      var par = {}; L.forEach(function (s) { if (s.statut === 'annule') return; var x = par[s.personne] || (par[s.personne] = { n: 0, du: [], objets: 0 }); x.n++; if (s.statut === 'ouvert') { x.du.push((s.type === 'tissu' ? M(s.qty) + ' ' : r2(s.qty - dejaRendu(s)) + ' × ') + s.nom); if (s.type !== 'tissu') x.objets++; } });
+      h += Object.keys(par).sort().map(function (n) { var x = par[n]; return '<div class="trc-card"><div class="trc-top"><b>👤 ' + E(n) + '</b><span class="trc-sub">' + x.n + ' sortie(s)</span></div><div style="color:' + (x.du.length ? '#e3b341' : '#56d364') + ';margin:4px 0">' + (x.du.length ? 'Doit rendre : ' + E(x.du.join(' · ')) : '✓ Rien à rendre') + '</div><div class="trc-bar" style="margin:0"><button class="btn-sm" onclick="tisQui(this.getAttribute(\'data-n\'))" data-n="' + E(n) + '">Voir</button>' + (x.objets ? '<button class="btn-sm gold" onclick="tisToutPersonne(this.getAttribute(\'data-n\'))" data-n="' + E(n) + '">✓ Tout rendu</button>' : '') + '</div></div>'; }).join('') || vide('Aucune sortie.');
+    }
+    box.innerHTML = h;
+  }
   function renderSorties() {
     var root = $('sor-root'); if (!root) return; T(DB);
-    var L = DB.prets.slice().reverse(), ouv = L.filter(function (s) { return s.statut === 'ouvert'; });
-    var h = '<div class="trc-bar"><button class="btn-sm gold" onclick="tisSortie()">🧵 Sortie de tissu</button><button class="btn-sm gold" onclick="tisObjet()">✂️ Sortie matériel / fournitures</button></div>' +
-      onglets([['encours', '⏳ À rendre (' + ouv.length + ')'], ['histo', '📒 Historique'], ['personnes', '👤 Par personne']], ST.vue, 'tisVue');
-    if (ST.vue === 'encours') h += ouv.map(carte).join('') || vide('✓ Rien à rendre.');
-    else if (ST.vue === 'histo') h += (ST.qui ? '<div class="trc-bar">Filtre : <b>' + E(ST.qui) + '</b> <button class="btn-sm" onclick="tisQui(\'\')">Tout voir</button></div>' : '') + (L.filter(function (s) { return !ST.qui || s.personne === ST.qui; }).map(carte).join('') || vide('Aucune sortie.'));
-    else {
-      var par = {}; L.forEach(function (s) { if (s.statut === 'annule') return; var x = par[s.personne] || (par[s.personne] = { n: 0, du: [] }); x.n++; if (s.statut === 'ouvert') x.du.push((s.type === 'tissu' ? M(s.qty) + ' ' : r2(s.qty - dejaRendu(s)) + ' × ') + s.nom); });
-      h += Object.keys(par).sort().map(function (n) { var x = par[n]; return '<div class="trc-card"><div class="trc-top"><b>👤 ' + E(n) + '</b><button class="btn-sm" onclick="tisQui(this.getAttribute(\'data-n\'))" data-n="' + E(n) + '">Voir</button></div><div class="trc-sub">' + x.n + ' sortie(s)</div><div style="color:' + (x.du.length ? '#e3b341' : '#56d364') + '">' + (x.du.length ? 'Doit rendre : ' + E(x.du.join(' · ')) : '✓ Rien à rendre') + '</div></div>'; }).join('') || vide('Aucune sortie.');
-    }
-    root.innerHTML = h;
+    var m = meta(), ouv = DB.prets.filter(function (s) { return s.statut === 'ouvert'; }), tard = ouv.filter(function (s) { return enRetard(s, m.date, m.heure); }).length;
+    root.innerHTML = '<div class="trc-bar"><button class="btn-sm gold" onclick="tisSortie()">🧵 Sortie de tissu</button><button class="btn-sm gold" onclick="tisObjet()">✂️ Sortie matériel / fournitures</button></div>' +
+      onglets([['encours', '⏳ À rendre (' + ouv.length + ')'], ['retard', '⏰ En retard (' + tard + ')'], ['histo', '📒 Historique (' + DB.prets.length + ')'], ['personnes', '👤 Par personne']], ST.vue, 'tisVue') +
+      '<input class="inp" type="search" placeholder="🔍 Chercher un article, une personne, une commande…" style="margin-bottom:10px" value="' + E(ST.cherche) + '" oninput="tisChercher(this.value)"><div id="sor-liste"></div>';
+    listeSorties();
   }
+  window.tisChercher = function (x) { ST.cherche = x; listeSorties(); };
   window.tisVue = function (x) { ST.vue = x; ST.qui = ''; renderSorties(); };
   window.tisQui = function (n) { ST.qui = n; ST.vue = 'histo'; renderSorties(); };
 

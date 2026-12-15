@@ -1,7 +1,7 @@
 /* MVG — service worker v2 : l'app s'ouvre sans internet.
    Installation TOLÉRANTE : seul index.html est indispensable. Un fichier secondaire
    manquant ne bloque plus le mode hors ligne (il est réparé par l'app ensuite). */
-const VERSION = 'mvg-v45';
+const VERSION = 'mvg-v46';
 const CRITICAL = ['index.html'];
 const TUILES = 'mvg-tuiles';   // cache des cartes, non effacé à chaque mise à jour
 async function limiter(c) { const k = await c.keys(); if (k.length > 3000) for (const x of k.slice(0, k.length - 3000)) await c.delete(x); }
