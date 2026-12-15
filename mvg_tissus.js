@@ -221,16 +221,33 @@
   };
   window.tisObjet = function () {
     var items = ((DB.invAtelier || {}).items || []).slice().sort(function (a, b) { return String(a.nom).localeCompare(String(b.nom), 'fr'); }), m = meta();
-    if (!items.length) return ok('Ouvrez d\'abord « Inventaire atelier » pour créer la liste du matériel');
     var opt = function (type, lib) { return '<optgroup label="' + lib + '">' + items.filter(function (i) { return (i.type === 'm') === (type === 'm'); }).map(function (i) { return '<option value="' + E(i.id) + '">' + E(i.nom) + ' (' + (i.qty || 0) + ' ' + E(i.unite || '') + ')</option>'; }).join('') + '</optgroup>'; };
     fenetre('✂️ Sortie matériel ou fournitures', '<div class="mvg-note">Le matériel doit être rendu. Les fournitures (fil, aiguilles…) sortent du stock ; leur retour est facultatif.</div><div class="form-grid">' +
-      champ('Article *', '<select class="inp" id="tis-item"><option value="">— Choisir —</option>' + opt('m', 'Matériel (à rendre)') + opt('f', 'Fournitures') + '</select>', true) +
+      champ('Article *', '<select class="inp" id="tis-item" onchange="tisItemChange()"><option value="">— Choisir —</option><option value="__nouveau">➕ Nouvel article (pas dans la liste)…</option>' + opt('m', 'Matériel (à rendre)') + opt('f', 'Fournitures') + '</select>', true) +
+      '<div class="fg full" id="tis-neuf" style="display:none"><div class="form-grid">' +
+      champ('Nom du nouvel article *', '<input class="inp" id="tis-n-nom" placeholder="Ex : Fil à coudre rouge">', true) +
+      champ('Type', '<select class="inp" id="tis-n-type"><option value="f">Fourniture (consommable)</option><option value="m">Matériel (à rendre)</option></select>') +
+      champ('Unité', '<input class="inp" id="tis-n-unite" placeholder="pièce, bobine, mètre…">') +
+      champ('Département', '<select class="inp" id="tis-n-cat">' + (window.invCategories || []).map(function (c) { return '<option value="' + E(c.id) + '"' + (c.id === 'couture' ? ' selected' : '') + '>' + E(c.ico + ' ' + c.nom) + '</option>'; }).join('') + '</select>') +
+      champ('Quantité possédée au total', '<input class="inp" id="tis-n-stock" type="number" min="0" step="any" inputmode="decimal" placeholder="vide = la quantité prise">') +
+      '</div></div>' +
       champ('Quantité *', inpNb('tis-qte', 1)) + champ('Retour prévu le', '<input class="inp" type="date" id="tis-retour" value="' + m.date + '">') +
       champ('Qui prend ? *', inpNom('tis-pers')) + champ('Remis par', inpNom('tis-remis', moi())) + champ('Pour une commande ?', '<select class="inp" id="tis-cmd">' + optCmd() + '</select>', true) + '</div>', 'Enregistrer la sortie', function () {
         setMoi(v('tis-remis'));
-        fin(sortirObjet(DB, { itemId: v('tis-item'), qty: nb('tis-qte'), personne: v('tis-pers'), remisPar: v('tis-remis'), cmdId: v('tis-cmd'), retourPrevu: v('tis-retour') }, meta()), 'Sortie enregistrée ✓');
+        var itemId = v('tis-item');
+        if (itemId === '__nouveau') {
+          var nom = v('tis-n-nom'), q = nb('tis-qte');
+          if (!nom) return ok('⚠ Indiquez le nom du nouvel article');
+          if (!v('tis-pers')) return ok('⚠ Indiquez la personne');
+          if (!(q > 0)) return ok('⚠ Indiquez la quantité');
+          if (items.some(function (i) { return String(i.nom).trim().toLowerCase() === nom.toLowerCase(); })) return ok('⚠ « ' + nom + ' » existe déjà : choisissez-le dans la liste');
+          if (typeof window.invCreer !== 'function') return ok('⚠ Inventaire indisponible');
+          itemId = window.invCreer({ nom: nom, type: v('tis-n-type'), unite: v('tis-n-unite'), cat: v('tis-n-cat'), qty: v('tis-n-stock') === '' ? q : Math.max(0, nb('tis-n-stock')) }).id;
+        }
+        fin(sortirObjet(DB, { itemId: itemId, qty: nb('tis-qte'), personne: v('tis-pers'), remisPar: v('tis-remis'), cmdId: v('tis-cmd'), retourPrevu: v('tis-retour') }, meta()), 'Sortie enregistrée ✓');
       });
   };
+  window.tisItemChange = function () { $('tis-neuf').style.display = v('tis-item') === '__nouveau' ? '' : 'none'; if (v('tis-item') === '__nouveau') $('tis-n-nom').focus(); };
   window.tisRetour = function (id) {
     var s = (DB.prets || []).find(function (x) { return x.id === id; }); if (!s) return;
     var reste = r2(s.qty - dejaRendu(s)), qui = champ('Rendu par', inpNom('tis-par', s.personne)) + champ('Reçu par', inpNom('tis-recu', moi()));

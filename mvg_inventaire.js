@@ -297,6 +297,12 @@
       '<div class="modal-actions"><button class="btn-sm" onclick="document.getElementById(\'modal-inv-edit\').remove()">Annuler</button><button class="btn-sm gold" onclick="invSave(\'' + E(id || '') + '\')">Enregistrer</button></div></div>';
     document.body.appendChild(o); var n = $('ie-nom'); if (n) n.focus();
   };
+  // Création d'un article depuis une autre fenêtre (ex. « Sortie matériel ou fournitures »)
+  window.invCategories = CATS;
+  window.invCreer = function (a) {
+    var it = { id: newId(), nom: a.nom, cat: a.cat, type: a.type, qty: a.qty, unite: a.unite || 'pièce', seuil: 0, etat: a.type === 'm' ? 'Bon' : '', prix: 0, lieu: '', resp: '', fournisseur: '', dateAchat: '', note: '', dateCompte: today() };
+    D().items.push(it); return it;
+  };
   window.invSave = function (id) {
     var nom = ($('ie-nom').value || '').trim(); if (!nom) return ok('Le nom est obligatoire');
     var num = function (x) { var n = parseFloat(String($(x).value).replace(',', '.')); return isNaN(n) || n < 0 ? 0 : n; };
