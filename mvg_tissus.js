@@ -309,7 +309,7 @@
           if (!nom) return { err: 'Indiquez le nom du nouvel article' };
           if (!d.personne) return { err: 'Indiquez la personne' };
           if (!(d.qty > 0)) return { err: 'Indiquez la quantité' };
-          if (items.some(function (i) { return String(i.nom).trim().toLowerCase() === nom.toLowerCase(); })) return { err: '« ' + nom + ' » existe déjà : choisissez-le dans la liste' };
+          var deja = window.invDoublon && window.invDoublon(nom); if (deja) return { err: deja + ' : choisissez-le dans la liste' };
           if (typeof window.invCreer !== 'function') return { err: 'Inventaire indisponible' };
           d.itemId = window.invCreer({ nom: nom, type: v('tis-n-type'), unite: unite(v('tis-n-unite')), cat: v('tis-n-cat'), qty: v('tis-n-stock') === '' ? d.qty : Math.max(0, nb('tis-n-stock')) }).id;
         }

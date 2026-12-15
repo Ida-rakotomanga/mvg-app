@@ -67,7 +67,7 @@
   function cfg() { if (!DB.pointageCfg) DB.pointageCfg = {}; return Object.assign({}, PTG_DEF, DB.pointageCfg); }
   function recs() { if (!Array.isArray(DB.pointages)) DB.pointages = []; return DB.pointages; }
   function sauver() { if (typeof save === 'function') save(); }
-  function ok(m) { if (typeof toast === 'function') toast(m); }
+  function ok(m) { if (typeof showToast === 'function') showToast(m, 4000); }
   function emps() { return DB.employes || []; }
   function initHebdo() {
     var ch = false;

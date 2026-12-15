@@ -155,7 +155,7 @@
   var FM = function (n) { return (typeof fmt === 'function' ? fmt(n) : Math.round(n) + ' Ar').replace(/[  ]/g, ' '); };
   var p2 = function (n) { return String(n).padStart(2, '0'); };
   function meta() { var d = new Date(); return { date: d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()), heure: p2(d.getHours()) + ':' + p2(d.getMinutes()), uid: function (p) { return typeof uid === 'function' ? uid(p) : p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); } }; }
-  function ok(m) { if (typeof toast === 'function') toast(m); }
+  function ok(m) { if (typeof showToast === 'function') showToast(m, 4000); }
   function persister() { if (typeof save === 'function') save(); try { if (typeof updateSidebar === 'function') updateSidebar(); } catch (e) { } render(); majPoint(); }
   function ops() { return T(DB).ops; }
   function noms() {

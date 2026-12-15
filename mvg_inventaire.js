@@ -80,7 +80,7 @@
   function D() { if (!DB.invAtelier || typeof DB.invAtelier !== 'object') DB.invAtelier = { items: [], sessions: [] }; if (!Array.isArray(DB.invAtelier.items)) DB.invAtelier.items = []; if (!Array.isArray(DB.invAtelier.sessions)) DB.invAtelier.sessions = []; return DB.invAtelier; }
   function catOf(id) { return CATS.find(function (c) { return c.id === id; }) || CATS[CATS.length - 1]; }
   function sauver() { if (typeof save === 'function') save(); }
-  function ok(msg) { if (typeof toast === 'function') toast(msg); }
+  function ok(msg) { if (typeof showToast === 'function') showToast(msg, 4000); }
 
   var ST = { q: '', filtre: '', mode: false, compte: {}, histo: false };
   var OPEN_KEY = 'mvg_inv_open';
@@ -217,9 +217,9 @@
   window.invToggle = function (el) { var o = lireOpen() || {}; CATS.forEach(function (c) { if (o[c.id] === undefined) o[c.id] = false; }); o[el.getAttribute('data-cat')] = el.open; ecrireOpen(o); };
   window.invToutOuvrir = function (v) { var o = {}; CATS.forEach(function (c) { o[c.id] = v; }); ecrireOpen(o); ST.q = ''; ST.filtre = v ? ST.filtre : ''; render(); };
   window.invChargerDefaut = function () {
-    var d = D(), have = {}; d.items.forEach(function (i) { have[i.cat + '|' + i.nom.toLowerCase()] = 1; }); var n = 0;
+    var d = D(), have = {}; d.items.forEach(function (i) { have[cleNom(i.nom)] = 1; }); var n = 0;
     DEFAUT.forEach(function (x) {
-      if (have[x[0] + '|' + x[1].toLowerCase()]) return;
+      if (have[cleNom(x[1])]) return;
       d.items.push({ id: newId(), nom: x[1], cat: x[0], type: x[2], unite: x[3] || 'pièce', qty: 0, seuil: x[4] || 0, etat: x[2] === 'm' ? 'Bon' : '', prix: 0, lieu: '', resp: '', fournisseur: '', dateAchat: '', note: '', dateCompte: '' }); n++;
     });
     sauver(); render(); ok(n ? '🧰 ' + n + ' article(s) ajouté(s) — à compter maintenant' : 'La liste par défaut est déjà complète');
@@ -299,14 +299,25 @@
   };
   // Création d'un article depuis une autre fenêtre (ex. « Sortie matériel ou fournitures »)
   window.invCategories = CATS;
+  // Deux noms sont « les mêmes » sans tenir compte des majuscules, des accents, des espaces ni de la ponctuation
+  var cleNom = function (s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/œ/g, 'oe').replace(/[^a-z0-9]/g, '') || String(s || '').trim(); };
+  function doublon(nom, saufId) { var k = cleNom(nom); return D().items.find(function (i) { return i.id !== saufId && cleNom(i.nom) === k; }); }
+  window.invDoublon = function (nom) { var i = doublon(nom); return i ? '« ' + i.nom + ' » existe déjà (' + catOf(i.cat).nom + ')' : ''; };
   window.invCreer = function (a) {
     var it = { id: newId(), nom: a.nom, cat: a.cat, type: a.type, qty: a.qty, unite: a.unite || 'pièce', seuil: 0, etat: a.type === 'm' ? 'Bon' : '', prix: 0, lieu: '', resp: '', fournisseur: '', dateAchat: '', note: '', dateCompte: today() };
-    D().items.push(it); return it;
+    D().items.push(it);
+    // son département sera déplié dans « Inventaire atelier », pour le retrouver tout de suite
+    var o = lireOpen();
+    if (!o) { o = {}; CATS.forEach(function (c) { o[c.id] = D().items.some(function (i) { return i.cat === c.id && aRacheter(i); }); }); }
+    o[it.cat] = true; ecrireOpen(o);
+    return it;
   };
   window.invSave = function (id) {
     var nom = ($('ie-nom').value || '').trim(); if (!nom) return ok('Le nom est obligatoire');
     var num = function (x) { var n = parseFloat(String($(x).value).replace(',', '.')); return isNaN(n) || n < 0 ? 0 : n; };
     var d = D(), it = id ? find(id) : null, isNew = !it; if (!it) it = { id: newId(), dateCompte: '' };
+    // on ne bloque que si le nom est nouveau ou changé : un ancien doublon reste modifiable
+    if ((isNew || cleNom(nom) !== cleNom(it.nom)) && doublon(nom, it.id)) return ok('⚠ ' + window.invDoublon(nom) + ' : enregistrement refusé');
     var oldQty = it.qty;
     Object.assign(it, { nom: nom, cat: $('ie-cat').value, type: $('ie-type').value, qty: num('ie-qty'), unite: $('ie-unite').value.trim() || 'pièce', seuil: num('ie-seuil'), etat: $('ie-type').value === 'm' ? $('ie-etat').value : '', prix: num('ie-prix'), dateAchat: $('ie-date').value, lieu: $('ie-lieu').value.trim(), resp: $('ie-resp').value.trim(), fournisseur: $('ie-four').value.trim(), note: $('ie-note').value.trim() });
     if (isNew) { it.dateCompte = it.qty > 0 ? today() : ''; d.items.push(it); } else if (oldQty !== it.qty) it.dateCompte = today();
