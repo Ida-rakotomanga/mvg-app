@@ -2594,6 +2594,7 @@ tr:hover td{background:var(--s3);color:var(--tx)}
     <div style="display:flex;gap:7px;flex-wrap:wrap">
       <button class="btn-sm gold" onclick="exportData()">&#8595; Export JSON</button>
       <label class="btn-sm" style="cursor:pointer">&#8593; Import JSON<input type="file" accept=".json" style="display:none" onchange="importData(event)"></label>
+      <button class="btn-sm gold" onclick="ouvrirNouvelleAnnee()">📅 Nouvelle année (chiffres à zéro)</button>
       <button class="btn-sm danger" onclick="openResetModal()">🗑️ Reset complet</button>
     </div>
   </div>
@@ -11499,5 +11500,6 @@ BK.init();
 <script src="mvg_porteurs.js"></script>
 <script src="mvg_facture.js"></script>
 <script src="mvg_recherche.js"></script>
+<script src="mvg_annee.js"></script>
 </body>
 </html>
